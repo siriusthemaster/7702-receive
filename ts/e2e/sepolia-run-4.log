@@ -1,0 +1,12 @@
+chain 11155111 | main 0xaB3CccB8708A2b6360BAE6106619545d06f7c32A | 7702 wallet 0x0bb63F3F89C8a575f9A5Bb8D3D7A6E336082A17F | start balance 0.049999999896421755 ETH
+7702 wallet 0x0bb63F3F89C8a575f9A5Bb8D3D7A6E336082A17F: code = 0xef0100||0x61ac292db5050e198751bb7fc260c91df8fdc7cf, meta-address registered in the real ERC-6538 registry
+Kernel v4 account (counterfactual) 0xFEab1B8bE8F2404B77caBD0a9A82089e82514E50, owner 0xB5Fa248e7A9dD7272A1F5649219bBB49118eD66d
+ok  C handleOps (EntryPoint v0.8): deploy Kernel + sweep 2 via 7702 + 1 permit + pay paymaster in-band | gas 2190260 | https://sepolia.etherscan.io/tx/0x350cc469239cfc5d22cd605eef58d42705b960be20651f82551061832273b126
+C  Kernel account holds 139.5 tUSD and 0 ETH; paymaster got 0.5 tUSD; deposit -2405989260 wei; userOp actualGasUsed 2358813
+ok  C syncRegistry(kernel) -> ERC-6538 | gas 490898 | https://sepolia.etherscan.io/tx/0x78cb104a60f69ae523d7df55afb402a83407e6cf31c75db086169589517e7ae3
+PP: ETH pool 0x644d5A2554d36e27509254F32ccfeBe8cd58861f, min deposit 0.001 ETH, vetting fee 100 bps
+ok  E1: send 0.0012 ETH to one-time address | gas 204600 | https://sepolia.etherscan.io/tx/0x84d31a37399ad6ce99765cde6d2c4adcb7fef520a4dd9d523b8a009729e5cc94
+ok  E1: ERC-5564 announce | gas 33688 | https://sepolia.etherscan.io/tx/0x312e8a6b26f425d06933ef5e095d4f14873a284d12f78f05a1790dfb9b9718ea
+ok  E sweepToSink: one-time address -> PrivacyPoolsSink clone -> Privacy Pools ETH pool deposit | gas 1364939 | https://sepolia.etherscan.io/tx/0x901eec9bea2b7e320d7ef5da7c29296b822cc21e18e8fe1cab01d15cef27b47a
+E  deposited 0.001188 ETH into the real pool; commitment recomputed from (nullifier, secret) matches; depositor = per-payment clone 0x5463f5A1F2c2034aeC3e987eCE6D2a8B17BDb15B
+SEPOLIA RUN OK {"mainBalance":"0.03429999969223319","wBalance":"0.002999999988864048","spentByMain":"0.015700000204188565","kernelAccount":"0xFEab1B8bE8F2404B77caBD0a9A82089e82514E50","wallet7702":"0x0bb63F3F89C8a575f9A5Bb8D3D7A6E336082A17F"}

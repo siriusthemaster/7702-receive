@@ -1,6 +1,6 @@
 # Private receive for smart accounts and 7702 EOAs
 
-Status: local prototype. Not audited. Not deployed anywhere. Tested only on anvil (`--hardfork prague`) with throwaway keys.
+Status: prototype. Not audited. Tested on anvil (`--hardfork prague`) with throwaway keys, and run live on Ethereum Sepolia with test ETH only (see `ts/e2e/SEPOLIA.md`).
 
 This gives a smart account, or an EOA upgraded with EIP-7702, an ERC-6538 stealth meta-address. Payers send to fresh ERC-5564 one-time addresses. A sponsor, bundler or paymaster then sweeps many of those one-time addresses in one transaction. The one-time addresses never need ETH. Funds go either into the account or, to reduce linkage, into a pluggable sink such as a shielded pool deposit.
 

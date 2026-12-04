@@ -1,0 +1,20 @@
+chain 11155111 | main 0xaB3CccB8708A2b6360BAE6106619545d06f7c32A | 7702 wallet 0x0bb63F3F89C8a575f9A5Bb8D3D7A6E336082A17F | start balance 0.049999999896421755 ETH
+7702 wallet 0x0bb63F3F89C8a575f9A5Bb8D3D7A6E336082A17F: code = 0xef0100||0x61ac292db5050e198751bb7fc260c91df8fdc7cf, meta-address registered in the real ERC-6538 registry
+ok  A1: mint 100 tUSD to one-time address | gas 238271 | https://sepolia.etherscan.io/tx/0x12681ae454d5dfd626ae2ddacb1f3f77a9e82caae6b65312821553d1fe3c5c51
+ok  A1: send 0.0005 ETH to one-time address | gas 204600 | https://sepolia.etherscan.io/tx/0xb343cc64e546e0457b15b98aadc8106bf24fc98156b88ebf17c25099b9e6a22f
+ok  A1: ERC-5564 announce | gas 33688 | https://sepolia.etherscan.io/tx/0x53724acc0770910ae9094803ed861ba2415d275d973dbca1eee1c47446f2affb
+ok  A2: mint 40 tUSD to one-time address | gas 140351 | https://sepolia.etherscan.io/tx/0xc091909dc288f52485ef301f1a2e4c56369629c50b3d77494dea8fe31e213f85
+ok  A2: send 0.0005 ETH to one-time address | gas 204600 | https://sepolia.etherscan.io/tx/0x352094a56ac11735c13e0f039fba81bfb598ea71f8971d083aed8a091c72ca4c
+ok  A2: ERC-5564 announce | gas 33688 | https://sepolia.etherscan.io/tx/0x96b26863021ea7db38d3b38d689f5edf69fd343c4ee48fbfeb0ea2077c93d551
+scan with the view key found 2 payments
+ok  A sweep: sponsor batchSweep of 2 one-time addresses into the 7702 wallet | gas 648151 | https://sepolia.etherscan.io/tx/0x8793124ee479d5531712dab925c80c2ba9eee31a52ee23b0749fb742775531ae
+A  wallet received 139.99 tUSD + 0.001 ETH, one-time addresses are empty
+Kernel v4 account (counterfactual) 0xFEab1B8bE8F2404B77caBD0a9A82089e82514E50, owner 0xB5Fa248e7A9dD7272A1F5649219bBB49118eD66d
+ok  C1: mint 70 tUSD to one-time address | gas 140363 | https://sepolia.etherscan.io/tx/0x4ef3b5d19b452dad41178ddf73fe600555cd68a4bce5aec07dfd26546386a861
+ok  C1: ERC-5564 announce | gas 33688 | https://sepolia.etherscan.io/tx/0x0e88af8164a69aec11476c0c3f8adaf8762df590dd736546642b425e211a145b
+ok  C2: mint 20 tUSD to one-time address | gas 140351 | https://sepolia.etherscan.io/tx/0x22cc397c23e236ed384016c7f51968e5d1e65da834aa95c58f1b8528ad122f01
+ok  C2: ERC-5564 announce | gas 33688 | https://sepolia.etherscan.io/tx/0x206b8d08a2441a26f8e14d971e42b342d0cfc234461c102fe667e773b608339b
+ok  C3 (permit item): mint 50 tUSD to one-time address | gas 140363 | https://sepolia.etherscan.io/tx/0x316357704c7326ff8aad3cd14515051c9bb327ce2089b76c7e93a2cd4d656505
+ok  C3 (permit item): ERC-5564 announce | gas 33688 | https://sepolia.etherscan.io/tx/0x4992e0d3c23b46e8f24d085e20deab3a2992e43565c29b3e415f4ce6d45a0dd0
+FAIL C handleOps (EntryPoint v0.8): deploy Kernel + sweep 2 via 7702 + 1 permit + pay paymaster in-band | gas 728789 | https://sepolia.etherscan.io/tx/0x86cfd30476c901b9c78c3101d9deb7390c23a87e1ccfa1613ca5c9bda930d796
+C handleOps (EntryPoint v0.8): deploy Kernel + sweep 2 via 7702 + 1 permit + pay paymaster in-band reverted: 0x86cfd30476c901b9c78c3101d9deb7390c23a87e1ccfa1613ca5c9bda930d796

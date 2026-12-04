@@ -1,0 +1,30 @@
+chain 11155111 | main 0xaB3CccB8708A2b6360BAE6106619545d06f7c32A | 7702 wallet 0x0bb63F3F89C8a575f9A5Bb8D3D7A6E336082A17F | start balance 0.049999999896421755 ETH
+ok  deploy StealthSweep7702 | gas 6908239 | https://sepolia.etherscan.io/tx/0x764895ad182a3ad76b0d4611d4dfad845e19c790008187ae37196bb58c79c23e
+   StealthSweep7702 = 0xa12439368cec6f3cada6836f51bc3d44aebac041
+ok  deploy PrivateReceive7702 | gas 9629371 | https://sepolia.etherscan.io/tx/0xda9d56ee158df482766fb65f5465cb62ff6b839a13f16d17d2bbe496b9cf1a9b
+   PrivateReceive7702 = 0x61ac292db5050e198751bb7fc260c91df8fdc7cf
+ok  deploy PrivateReceiveModule | gas 13215260 | https://sepolia.etherscan.io/tx/0x0229945817ed4308be680031aaf9d5dfddcdc8c6620209c89eea9c7a2f13bf5d
+   PrivateReceiveModule = 0xda848cc6524fdbfacdc94ef368915b735b742717
+ok  deploy TestUSD (MockERC20Permit) | gas 5778136 | https://sepolia.etherscan.io/tx/0x61297d793c93066ca8fb876d7af1ab4727ccd1da9f222cc468224c915fe7837e
+   TestUSD (MockERC20Permit) = 0x8091feebc7bde64d7328ec2df3271401cb9ea9ae
+ok  deploy SweepPaymaster | gas 7001360 | https://sepolia.etherscan.io/tx/0xef9bc6b0c60687a98bfd01e03bf2039bd7b8014a4fabc607de71413a0f0ecf75
+   SweepPaymaster = 0x3e6333588b2972cbed0e70785dff21e6c62cc896
+ok  deploy KernelUUPS | gas 36691273 | https://sepolia.etherscan.io/tx/0xf80cc9dd028f1a24722e56ccb91de130450fbc3c88ee1ef3eca5fdc41e29cb92
+   KernelUUPS = 0xb58cb29732f048ea37292e846096de0e35136398
+ok  deploy KernelImmutableECDSA | gas 37093324 | https://sepolia.etherscan.io/tx/0x554bc66e0502217eb37bea20453df075acfcc07d41437857d19b69c7971f06ab
+   KernelImmutableECDSA = 0x352aaf4ef321557daffee0ba75ce7b357f81c359
+ok  deploy KernelFactory | gas 4150438 | https://sepolia.etherscan.io/tx/0x3fd852c123d1d479d15db9532244b5b6d287eb641d10b715e93529dfd646353e
+   KernelFactory = 0x3f87d6e5766685ef5a5111e82177ca3a3e5f963f
+ok  deploy StealthSinkBatcher | gas 5190300 | https://sepolia.etherscan.io/tx/0xd72b9b8890bd42dfbbd011d3403cd2b8232115aeabfba2473fcf563b99681030
+   StealthSinkBatcher = 0x542df73805717df64d9f3cfd6e6b1e7d8be5e800
+ok  deploy PrivacyPoolsSink | gas 8241391 | https://sepolia.etherscan.io/tx/0x6e309a7a3e38a2241ed725d4b4ccf5d4e1b2544b174c7ec60463c61a9a2de508
+   PrivacyPoolsSink = 0xc7de5dcf2a097a71897bbe34a8938ef8d04f77cd
+ok  paymaster EntryPoint deposit 0.0015 ETH | gas 146257 | https://sepolia.etherscan.io/tx/0x060d8bfaa9cd8c9ae23a09c10c13d1f2e0abe27b4988936d99411ad0674da27b
+ok  fund 7702 wallet 0.002 ETH | gas 204600 | https://sepolia.etherscan.io/tx/0xd41f87942217c8b74a9b82e7aa3caa8387296a5a78537d92e066386ca61c560d
+ok  7702: wallet self-delegates to PrivateReceive7702 + setup(meta) -> ERC-6538 | gas 618664 | https://sepolia.etherscan.io/tx/0x355a0be65463c32de39751f2a5f0dc4bdecc7e9d04e01f5b75cce46ec3b5d15f
+Expected values to be strictly equal:
++ actual - expected
+
++ '0x'
+- '0x0332367f132d807c8d95b45b6dd917f8e760df954e93eac4002c3c845eeb4badf00209346b326208fbe0622aa470004b87aa3d15bdbbc268711739bc109b1faf22a4'
+
