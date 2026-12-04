@@ -5,3 +5,4 @@ contracts/lib/kernel/
 contracts/lib/solady/
 contracts/lib/openzeppelin-contracts/
 contracts/lib/account-abstraction/
+contracts/lib/pp-deps/

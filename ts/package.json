@@ -15,6 +15,7 @@
   "dependencies": {
     "@noble/curves": "^1.9.7",
     "@noble/hashes": "^1.8.0",
+    "poseidon-lite": "^0.3.0",
     "viem": "^2.58.10"
   },
   "devDependencies": {

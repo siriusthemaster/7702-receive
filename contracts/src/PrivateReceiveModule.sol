@@ -18,7 +18,6 @@ interface IERC7579Execution {
 contract PrivateReceiveModule is StealthSweepCore {
     uint256 public constant TYPE_EXECUTOR = 2;
     bytes32 private constant MODE_SINGLE = bytes32(0);
-    uint256 private constant REGISTER_GAS_FLOOR = 200_000;
 
     mapping(address account => Policy) internal _policy;
     mapping(address account => bool) public isInitialized;
@@ -29,7 +28,6 @@ contract PrivateReceiveModule is StealthSweepCore {
     error NotInstalled(address account);
     error AlreadyInstalled(address account);
     error PermitNeedsAccount();
-    error InstallOutOfGas();
 
     constructor(address sweepImpl, address registry) StealthSweepCore(sweepImpl, registry) {}
 
@@ -50,9 +48,9 @@ contract PrivateReceiveModule is StealthSweepCore {
         // Some accounts (Kernel v4) call onInstall before the executor is marked installed, so a
         // callback into executeFromExecutor reverts there. Try now; syncRegistry() finishes it later.
         if (meta.length != 0) {
-            // Gas floor so eth_estimateGas cannot settle on a value where the registration silently OOGs
-            // (a nested 63/64 forward can leave enough gas to "succeed" without it).
-            if (gasleft() < REGISTER_GAS_FLOOR) revert InstallOutOfGas();
+            // Best effort, no gasleft() check: the GAS opcode is banned in ERC-7562 validation scope and
+            // Kernel's factory runs this inside UserOp validation. If the nested call is skipped for any
+            // reason (no gas, executor not live yet), anyone can finish it with syncRegistry().
             try IERC7579Execution(msg.sender).executeFromExecutor(
                 MODE_SINGLE, abi.encodePacked(REGISTRY, uint256(0), abi.encodeCall(IERC6538Registry.registerKeys, (1, meta)))
             ) {

@@ -11,6 +11,7 @@ import {
   http,
   encodeAbiParameters,
   encodeFunctionData,
+  toEventSelector,
   parseAbi,
   parseAbiItem,
   parseEther,
@@ -20,6 +21,7 @@ import {
 import { foundry } from "viem/chains";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { deriveStealthAddress, generateStealthKeys, type StealthKeys } from "../src/stealth.js";
+import { checkValidation, touchedAddresses, type StructLog } from "../src/erc7562.js";
 import { buildUserOp, entryPointAbi, handleOpsData, sweepCallData, type PermitItem } from "../src/aa.js";
 import {
   ANNOUNCER,
@@ -32,6 +34,9 @@ import {
   quoteFee,
   scan,
   signItems,
+  sinkAbi,
+  commitmentParams,
+  ppParams,
   type Found,
   type SweepPlan,
 } from "../src/receive.js";
@@ -47,7 +52,7 @@ const RPC = `http://127.0.0.1:${PORT}`;
 // anvil's public dev account 0, used only as deployer + sponsor on this throwaway chain
 const SPONSOR_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as Hex;
 
-const anvil = spawn(process.env.ANVIL ?? "anvil", ["--hardfork", "prague", "--port", String(PORT), "--silent"], {
+const anvil = spawn(process.env.ANVIL ?? "anvil", ["--hardfork", "prague", "--port", String(PORT), "--silent", "--steps-tracing"], {
   stdio: "ignore",
 });
 const log = (...a: unknown[]) => console.log(...a);
@@ -123,7 +128,7 @@ async function main() {
   // Payer looks up the meta-address in the registry and pays N fresh one-time addresses.
   const payerKey = generatePrivateKey();
   const payer = wallet(payerKey);
-  await fund(payer.account.address, "1");
+  await fund(payer.account.address, "5");
   const pay = async (meta: Hex, usdcAmt: bigint, ethAmt: string) => {
     const p = deriveStealthAddress(meta);
     await pub.waitForTransactionReceipt({
@@ -143,7 +148,7 @@ async function main() {
     return p.stealthAddress;
   };
 
-  const fromBlockA = await pub.getBlockNumber();
+  const fromBlockA = await pub.getBlockNumber({ cacheTime: 0 });
   for (const amt of [100n, 40n, 60n]) await pay(regMeta, amt * 10n ** 6n, "0.002");
   const decoyKeys = generateStealthKeys();
   await pay(decoyKeys.metaAddress, 999n * 10n ** 6n, "0"); // someone else's payment, must not match
@@ -186,7 +191,7 @@ async function main() {
   );
 
   // Round 2 with the auto-sweep helper: waits until 2 new payments are pending, then sweeps them.
-  const fromBlockA2 = await pub.getBlockNumber();
+  const fromBlockA2 = await pub.getBlockNumber({ cacheTime: 0 });
   await pay(regMeta, 15n * 10n ** 6n, "0");
   const isSwept = async (f: Found) => (await bal(f.stealthAddress)) === 0n && (await pub.getBalance({ address: f.stealthAddress })) === 0n;
   const submit = async (plan: SweepPlan) => {
@@ -213,13 +218,13 @@ async function main() {
     [{ type: "bytes" }, { type: "uint16" }, { type: "address" }],
     [keysB.metaAddress, 50, sponsorAddr], // 0.5% cap, only this sponsor
   );
-  h = await owner.writeContract({ address: acct, abi: acctArt.abi, functionName: "installModule", args: [2n, module, initData] });
+  h = await owner.writeContract({ address: acct, abi: acctArt.abi, functionName: "installModule", args: [2n, module, initData], gas: 1_000_000n }) /* explicit gas: with eth_estimateGas the best-effort registration can be skipped silently, syncRegistry() finishes it */;
   await pub.waitForTransactionReceipt({ hash: h });
   const regB = await pub.readContract({ address: REGISTRY, abi: registryAbi, functionName: "stealthMetaAddressOf", args: [acct, 1n] });
   assert.equal(regB.toLowerCase(), keysB.metaAddress.toLowerCase());
   log(`B  ERC-7579 account ${acct}: module installed, meta-address registered through executeFromExecutor`);
 
-  const fromBlockB = await pub.getBlockNumber();
+  const fromBlockB = await pub.getBlockNumber({ cacheTime: 0 });
   for (const amt of [300n, 200n, 500n, 1000n]) await pay(regB, amt * 10n ** 6n, "0");
   const foundB = await scan(pub, keysB, { fromBlock: fromBlockB });
   assert.equal(foundB.length, 4);
@@ -238,7 +243,7 @@ async function main() {
   const rogueKey = generatePrivateKey();
   const rogue = wallet(rogueKey);
   await fund(rogue.account.address, "0.01");
-  const fromBlockB2 = await pub.getBlockNumber();
+  const fromBlockB2 = await pub.getBlockNumber({ cacheTime: 0 });
   await pay(regB, 10n * 10n ** 6n, "0");
   const foundB2 = await scan(pub, keysB, { fromBlock: fromBlockB2 });
   const planRogue = await buildBatchSweep({ client: pub, chainId, sweepImpl, target: { kind: "module", module, account: acct }, found: foundB2, tokens, eth: false, fee: { token: usdc, amount: 1n } });
@@ -275,7 +280,7 @@ async function main() {
   log(`C  Kernel v4 account ${kernelAcct} (counterfactual, owner key fresh), EntryPoint v0.8 ${ep}, paymaster ${pm}`);
 
   // Payments arrive before the account exists: 3 one-time addresses (7702 path) + 1 permit-only.
-  const fromBlockC = await pub.getBlockNumber();
+  const fromBlockC = await pub.getBlockNumber({ cacheTime: 0 });
   for (const amt of [70n, 20n, 10n]) await pay(keysC.metaAddress, amt * 10n ** 6n, "0");
   const permitPay = deriveStealthAddress(keysC.metaAddress);
   await pub.waitForTransactionReceipt({ hash: await sponsor.writeContract({ address: usdc, abi: erc20, functionName: "mint", args: [permitPay.stealthAddress, 50n * 10n ** 6n] }) });
@@ -325,6 +330,19 @@ async function main() {
     `C  ONE handleOps tx: deployed Kernel, swept 3 one-time addresses (3 authorizations) + 1 permit, paid paymaster ${formatUnits(pmFee, 6)} USDC in-band | ` +
       `gas ${rC.gasUsed} | account got ${formatUnits(await bal(kernelAcct), 6)} USDC, holds 0 ETH | paymaster deposit -${formatEther(dep0 - dep1)} ETH`,
   );
+  // ERC-7562 validation-rules check over the real trace of this handleOps tx (offline replay, see src/erc7562.ts)
+  {
+    // plain fetch: viem caps responses at 10 MB and a full opcode trace with memory is far bigger
+    const res = await fetch(`http://127.0.0.1:${PORT}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "debug_traceTransaction", params: [hC, { enableMemory: true, disableStorage: true }] }) });
+    const tr = ((await res.json()) as { result: { structLogs: StructLog[] } }).result;
+    assert.ok(tr.structLogs.length > 1000);
+    const senderCreator = (await pub.readContract({ address: ep, abi: parseAbi(["function senderCreator() view returns (address)"]), functionName: "senderCreator" })) as Address;
+    const codeBefore = new Map<string, boolean>();
+    for (const a of touchedAddresses(tr.structLogs)) codeBefore.set(a, ((await pub.getCode({ address: a as Address, blockNumber: rC.blockNumber - 1n })) ?? "0x").length > 2);
+    const rep = checkValidation({ trace: tr.structLogs, entryPoint: ep, sender: kernelAcct, paymaster: pm, factory, entryPointHelpers: [senderCreator], hasCode: (a) => codeBefore.get(a.toLowerCase()) ?? false });
+    assert.deepEqual(rep.violations, [], JSON.stringify(rep.violations, null, 1));
+    log(`C  ERC-7562 validation-scope replay (opcode trace of the real handleOps tx, ${rep.validationSteps} steps, ${rep.frames} frames, factory + account + paymaster): 0 violations. Offline replay, not a bundler: no staking or reputation rules`);
+  }
   const syncAbi = parseAbi(["function syncRegistry(address)"]);
   await pub.waitForTransactionReceipt({ hash: await sponsor.writeContract({ address: module, abi: syncAbi, functionName: "syncRegistry", args: [kernelAcct] }) });
   const regC = await pub.readContract({ address: REGISTRY, abi: registryAbi, functionName: "stealthMetaAddressOf", args: [kernelAcct, 1n] });
@@ -336,7 +354,7 @@ async function main() {
   const pool = await deploy(poolArt);
   const sink = await deploy(art("ShieldedPoolSink.sol", "ShieldedPoolSink"), [pool]);
   const batcher = await deploy(art("StealthSinkBatcher.sol", "StealthSinkBatcher"), [sweepImpl]);
-  const fromBlockD = await pub.getBlockNumber();
+  const fromBlockD = await pub.getBlockNumber({ cacheTime: 0 });
   for (const amt of [12n, 34n, 56n]) await pay(regMeta, amt * 10n ** 6n, "0"); // to the same user as part A
   const foundD = await scan(pub, keysA, { fromBlock: fromBlockD });
   assert.equal(foundD.length, 3);
@@ -345,7 +363,7 @@ async function main() {
   const commits = secrets.map((x) => keccak256(encodeAbiParameters([{ type: "bytes32" }], [x])));
   const planD = await buildBatchSweep({
     client: pub, chainId, sweepImpl, found: foundD, tokens, eth: false,
-    target: { kind: "sink", batcher, sink, salts: commits, settleTokens: tokens },
+    target: { kind: "sink", batcher, sink, params: commits.map(commitmentParams), settleTokens: tokens },
     stealthFee: { token: usdc, amountPerItem: 200_000n, recipient: sponsorAddr },
   });
   const mainUsdcD = await bal(mainAddr);
@@ -366,6 +384,100 @@ async function main() {
   await pub.waitForTransactionReceipt({ hash: await sponsor.writeContract({ address: pool, abi: notesAbi, functionName: "withdraw", args: [secrets[1]!, usdc, mainAddr] }) });
   assert.equal(await bal(mainAddr), mainUsdcD + 34n * 10n ** 6n - 200_000n);
   log(`D  later, separate tx: one note withdrawn to main (mock pool, NOT private: a real pool proves membership in zero knowledge)`);
+
+  // ---------- E. Real Privacy Pools (Entrypoint proxy + ETH/USDC pools) as the sink ----------
+  const { poseidon2, poseidon3 } = await import("poseidon-lite");
+  const FIELD = 21888242871839275222246405745257275088548364400416034343698204186575808495617n;
+  const rnd = () => BigInt(generatePrivateKey()) % FIELD;
+  const NATIVE = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE" as Address;
+  const entryImpl = await deploy(art("contracts/Entrypoint.sol", "Entrypoint"));
+  const proxyArt = art("ERC1967Proxy.sol", "ERC1967Proxy");
+  const entryProxy = await deploy(proxyArt, [
+    entryImpl,
+    encodeFunctionData({ abi: parseAbi(["function initialize(address,address)"]), functionName: "initialize", args: [sponsorAddr, sponsorAddr] }),
+  ]);
+  const verifier = await deploy(art("AcceptAllVerifier.sol", "AcceptAllVerifier"));
+  // PrivacyPool links the Poseidon libraries (forge links them automatically; here we deploy and link by hand)
+  const poseidon: Record<string, Address> = {
+    PoseidonT3: await deploy(art("PoseidonT3.sol", "PoseidonT3")),
+    PoseidonT4: await deploy(art("PoseidonT4.sol", "PoseidonT4")),
+  };
+  const linked = (file: string, name: string) => {
+    const j = JSON.parse(readFileSync(new URL(`${file}/${name}.json`, OUT), "utf8"));
+    let code = (j.bytecode.object as string).slice(2);
+    for (const libs of Object.values(j.bytecode.linkReferences as Record<string, Record<string, { start: number; length: number }[]>>))
+      for (const [lib, refs] of Object.entries(libs))
+        for (const r of refs) code = code.slice(0, r.start * 2) + poseidon[lib]!.slice(2).toLowerCase() + code.slice((r.start + r.length) * 2);
+    return { abi: j.abi, bytecode: ("0x" + code) as Hex, deployed: j.deployedBytecode.object as Hex };
+  };
+  const ethPool = await deploy(linked("PrivacyPoolSimple.sol", "PrivacyPoolSimple"), [entryProxy, verifier, verifier]);
+  const tokPool = await deploy(linked("PrivacyPoolComplex.sol", "PrivacyPoolComplex"), [entryProxy, verifier, verifier, usdc]);
+  const regPool = parseAbi(["function registerPool(address asset,address pool,uint256 min,uint256 vettingFeeBPS,uint256 maxRelayFeeBPS)"]);
+  for (const [asset, pool] of [[NATIVE, ethPool], [usdc, tokPool]] as const)
+    await pub.waitForTransactionReceipt({ hash: await sponsor.writeContract({ address: entryProxy, abi: regPool, functionName: "registerPool", args: [asset, pool, 1n, 100n, 500n] }) });
+  const ppSink = await deploy(art("PrivacyPoolsSink.sol", "PrivacyPoolsSink"), [entryProxy]);
+  log(`E  Privacy Pools: Entrypoint ${entryProxy} (impl ${entryImpl}), ETH pool ${ethPool}, USDC pool ${tokPool}, verifier = test stub, sink ${ppSink}`);
+
+  const fromBlockE = await pub.getBlockNumber({ cacheTime: 0 });
+  for (const amt of [200n, 300n, 500n]) await pay(regMeta, amt * 10n ** 6n, "0");
+  const foundE = await scan(pub, keysA, { fromBlock: fromBlockE });
+  assert.equal(foundE.length, 3);
+  // wallet creates one note per payment: precommitment = Poseidon(nullifier, secret); recovery = the stealth address itself
+  const notes = foundE.map((f) => {
+    const nullifier = rnd(), secret = rnd();
+    return { nullifier, secret, pre: poseidon2([nullifier, secret]), recovery: privateKeyToAccount(f.stealthKey).address };
+  });
+  const planE = await buildBatchSweep({
+    client: pub, chainId, sweepImpl, found: foundE, tokens, eth: false,
+    target: { kind: "sink", batcher, sink: ppSink, params: notes.map((n) => ppParams(n.pre, n.recovery)), settleTokens: tokens },
+    stealthFee: { token: usdc, amountPerItem: 1_000_000n, recipient: sponsorAddr },
+  });
+  const hE = await sponsor.sendTransaction({ to: planE.to, data: planE.data, authorizationList: planE.authorizationList });
+  const rE = await pub.waitForTransactionReceipt({ hash: hE });
+  assert.equal(rE.status, "success");
+  const depositedEvt = parseAbiItem("event Deposited(address indexed _depositor, uint256 _commitment, uint256 _label, uint256 _value, uint256 _precommitmentHash)");
+  const { decodeEventLog: dec } = await import("viem");
+  const deps = rE.logs.filter((l) => l.address.toLowerCase() === tokPool.toLowerCase() && l.topics[0] === toEventSelector(depositedEvt)).map((l) => dec({ abi: [depositedEvt], data: l.data, topics: l.topics }).args as { _depositor: Address; _commitment: bigint; _label: bigint; _value: bigint; _precommitmentHash: bigint });
+  if (deps.length !== 3) {  }
+  assert.equal(deps.length, 3);
+  const amts = [200n, 300n, 500n].map((a) => a * 10n ** 6n - 1_000_000n);
+  for (let i = 0; i < 3; i++) {
+    const d = deps[i]!;
+    assert.equal(d._precommitmentHash, notes[i]!.pre);
+    assert.equal(d._value, amts[i]! - amts[i]! / 100n); // 1% Privacy Pools vetting fee
+    // the wallet can recompute the on-chain commitment from its secrets: it owns a valid note
+    assert.equal(d._commitment, poseidon3([d._value, d._label, notes[i]!.pre]));
+    assert.notEqual(d._depositor.toLowerCase(), mainAddr.toLowerCase());
+  }
+  const sizeAbi = parseAbi(["function currentTreeSize() view returns (uint256)"]);
+  assert.equal(await pub.readContract({ address: tokPool, abi: sizeAbi, functionName: "currentTreeSize" }), 3n);
+  const needleE = mainAddr.slice(2).toLowerCase();
+  assert.ok(!(await pub.getTransaction({ hash: hE })).input.toLowerCase().includes(needleE));
+  assert.ok(!rE.logs.some((l) => (l.data + l.topics.join("")).toLowerCase().includes(needleE)));
+  log(
+    `E  ONE sponsor tx swept 3 one-time addresses into the real USDC pool as 3 notes | gas ${rE.gasUsed}, ${rE.gasUsed / 3n}/payment | ` +
+      `commitments recomputed from (nullifier, secret) match | depositor = per-payment clone | main address not in calldata or logs`,
+  );
+
+  // ETH into the real ETH pool, one payment
+  const fromBlockE2 = await pub.getBlockNumber({ cacheTime: 0 });
+  await pay(regMeta, 0n, "1");
+  const foundE2 = await scan(pub, keysA, { fromBlock: fromBlockE2 });
+  assert.equal(foundE2.length, 1);
+  const note2 = { pre: poseidon2([rnd(), rnd()]), recovery: privateKeyToAccount(foundE2[0]!.stealthKey).address };
+  const planE2 = await buildBatchSweep({
+    client: pub, chainId, sweepImpl, found: foundE2, tokens: [], eth: true,
+    target: { kind: "sink", batcher, sink: ppSink, params: [ppParams(note2.pre, note2.recovery)], settleTokens: ["0x0000000000000000000000000000000000000000"] },
+  });
+  const rE2 = await pub.waitForTransactionReceipt({ hash: await sponsor.sendTransaction({ to: planE2.to, data: planE2.data, authorizationList: planE2.authorizationList }) });
+  assert.equal(rE2.status, "success");
+  assert.equal(await pub.getBalance({ address: ethPool }), parseEther("0.99"));
+  log(`E  1 ETH payment into the real ETH pool: gas ${rE2.gasUsed}, pool holds 0.99 ETH after the 1% vetting fee`);
+
+  // Recovery path: ragequit-style access is only for the recovery key; a refund needs the clone deployed first
+  const fwd0 = await pub.readContract({ address: ppSink, abi: sinkAbi, functionName: "sinkAddress", args: [ppParams(notes[0]!.pre, notes[0]!.recovery)] });
+  const fwdCode = await pub.getCode({ address: fwd0 });
+  log(`E  per-payment clone code size: ${(fwdCode!.length - 2) / 2} bytes (full forwarder contract would be about 1 KB)`);
 
   log("E2E OK");
 }

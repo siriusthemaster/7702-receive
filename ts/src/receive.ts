@@ -1,5 +1,6 @@
 // TS helper for PrivateReceive7702 (EIP-7702 delegate) and PrivateReceiveModule (ERC-7579 executor).
 import {
+  encodeAbiParameters,
   encodeFunctionData,
   parseAbi,
   parseAbiItem,
@@ -39,9 +40,26 @@ export const moduleAbi = parseAbi([
 export const sweepImplAbi = parseAbi(["function sweepNonce() view returns (uint256)"]);
 export const batcherAbi = parseAbi([
   `function sweepMany(${ITEM}[] items)`,
-  `function sweepToSink(${ITEM}[] items, address sink, bytes32[] salts, address[] settleTokens)`,
+  `function sweepToSink(${ITEM}[] items, address sink, bytes[] params, address[] settleTokens)`,
 ]);
-export const sinkAbi = parseAbi(["function sinkAddress(bytes32 salt) view returns (address)"]);
+export const sinkAbi = parseAbi([
+  "function sinkAddress(bytes params) view returns (address)",
+  "function deploy(bytes params) returns (address)",
+  "function settle(bytes params, address[] tokens)",
+]);
+export const ppForwarderAbi = parseAbi([
+  "function refund(address token)",
+  "function ragequit(address pool, (uint256[2] pA, uint256[2][2] pB, uint256[2] pC, uint256[4] pubSignals) proof)",
+]);
+
+/** params for PrivacyPoolsSink: the Poseidon(nullifier, secret) precommitment of the note and a recovery address. */
+export function ppParams(precommitment: bigint, recovery: Address): Hex {
+  return encodeAbiParameters([{ type: "uint256" }, { type: "address" }], [precommitment, recovery]);
+}
+/** params for the generic ShieldedPoolSink: one pool commitment. */
+export function commitmentParams(commitment: Hex): Hex {
+  return encodeAbiParameters([{ type: "bytes32" }], [commitment]);
+}
 
 export type Found = { stealthAddress: Address; stealthKey: Hex; blockNumber: bigint; metadata: Hex };
 export type Sweep = {
@@ -136,8 +154,8 @@ export type SweepPlan = {
 export type Target =
   | { kind: "7702"; account: Address }
   | { kind: "module"; module: Address; account: Address }
-  /** Pool sink: item i goes to sink.sinkAddress(salts[i]) and is settled into the pool in the same tx. */
-  | { kind: "sink"; batcher: Address; sink: Address; salts: Hex[]; settleTokens: Address[] }
+  /** Pool sink: item i goes to sink.sinkAddress(params[i]) and is settled into the pool in the same tx. */
+  | { kind: "sink"; batcher: Address; sink: Address; params: Hex[]; settleTokens: Address[] }
   /** Fresh addresses: item i goes to destinations[i]. Send separate plans at different times to avoid tx linkage. */
   | { kind: "fresh"; batcher: Address; destinations: Address[] };
 
@@ -206,10 +224,10 @@ export async function buildBatchSweep(p: {
   if (t.kind === "7702" || t.kind === "module") destinations = p.found.map(() => t.account);
   else if (t.kind === "fresh") destinations = t.destinations;
   else {
-    if (t.salts.length !== p.found.length) throw new Error("one salt per item");
+    if (t.params.length !== p.found.length) throw new Error("one params blob per item");
     destinations = [];
-    for (const salt of t.salts)
-      destinations.push((await p.client.readContract({ address: t.sink, abi: sinkAbi, functionName: "sinkAddress", args: [salt] })) as Address);
+    for (const prm of t.params)
+      destinations.push((await p.client.readContract({ address: t.sink, abi: sinkAbi, functionName: "sinkAddress", args: [prm] })) as Address);
   }
   const { items, authorizationList } = await signItems({ ...p, destinations });
   const fee = p.fee ?? { token: ZERO, amount: 0n };
@@ -223,7 +241,7 @@ export async function buildBatchSweep(p: {
     data = encodeFunctionData({ abi: moduleAbi, functionName: "batchSweep", args: [t.account, items, [], fee] });
   } else if (t.kind === "sink") {
     to = t.batcher;
-    data = encodeFunctionData({ abi: batcherAbi, functionName: "sweepToSink", args: [items, t.sink, t.salts, t.settleTokens] });
+    data = encodeFunctionData({ abi: batcherAbi, functionName: "sweepToSink", args: [items, t.sink, t.params, t.settleTokens] });
   } else {
     to = t.batcher;
     data = encodeFunctionData({ abi: batcherAbi, functionName: "sweepMany", args: [items] });

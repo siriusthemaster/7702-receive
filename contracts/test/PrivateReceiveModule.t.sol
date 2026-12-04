@@ -103,10 +103,13 @@ contract PrivateReceiveModuleTest is Base {
         module.batchSweep(address(acct), d, _noPermits(), StealthSweepCore.Fee(address(usdc), 5e6));
     }
 
-    function test_installGasFloorStopsSilentSkip() public {
+    function test_installWithLittleGasStillStoresPolicyAndSyncFinishes() public {
         MockAccount7579 a2 = new MockAccount7579(owner);
         vm.prank(owner);
-        vm.expectRevert(PrivateReceiveModule.InstallOutOfGas.selector);
-        a2.installModule{gas: 180_000}(2, address(module), abi.encode(meta, uint16(100), address(0)));
+        a2.installModule{gas: 400_000}(2, address(module), abi.encode(meta, uint16(100), address(0)));
+        assertTrue(module.isInitialized(address(a2)));
+        assertEq(module.metaOf(address(a2)), meta);
+        module.syncRegistry(address(a2)); // permissionless fallback
+        assertEq(registry.stealthMetaAddressOf(address(a2), 1), meta);
     }
 }
