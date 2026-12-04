@@ -1,0 +1,9 @@
+chain 31337 | drainImpl 0x5fbdb2315678afecb367f032d93f642f64180aa3 | delegate 0xe7f1725e7734ce288f8367e1bb143e90bb3f0512 | module 0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0 | USDC 0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9
+A  main EOA 0xb2c2F11d2aBEfA4014522fE53E2b306b697Ec6F5 upgraded via 7702, meta-address registered in ERC-6538, fee cap 1%
+A  scan: 3 payments found with the view key (1 decoy ignored)
+A  ONE sponsor tx swept 3 one-time addresses (3 authorizations): gas 259755, 86585/address | main got 198.87546 USDC + 0.006 ETH | sponsor fee 1.12454 USDC | stealth ETH needed: 0
+A  auto-sweep: 1 pending -> waited; 2 pending -> swept in one tx (fee 0, policy allows it)
+B  ERC-7579 account 0x0b306bf915c4d645ff596e518faf3f9669b97016: module installed, meta-address registered through executeFromExecutor
+B  ONE sponsor tx swept 4 one-time addresses into the smart account: gas 333391, 83347/address | account got 1998.780119 USDC | sponsor fee 1.219881 USDC
+B  rogue sponsor asking for a fee: reverted, account policy names one sponsor (reason covered in forge test_sponsorAllowlist)
+E2E OK
