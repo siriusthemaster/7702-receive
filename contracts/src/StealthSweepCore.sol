@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-interface IStealthDrain {
-    function drain(address to, address[] calldata tokens, bool eth, uint256 deadline, bytes calldata sig) external;
-}
+import {StealthSweep7702} from "./vendor/StealthSweep7702.sol";
 
 interface IERC20PermitMin {
     function balanceOf(address) external view returns (uint256);
@@ -19,12 +17,11 @@ interface IERC6538Registry {
 
 /// @notice Shared batch logic for the ERC-7579 module and the EIP-7702 account delegate.
 abstract contract StealthSweepCore {
-    /// @dev One one-time stealth EOA, already delegated (or delegated in the same type-4 tx) to DRAIN_IMPL.
-    struct DrainItem {
+    /// @dev One one-time stealth EOA, already delegated (or delegated in the same type-4 tx) to SWEEP_IMPL.
+    /// `sweep` is the shared EIP-712 Sweep from StealthSweep7702 (SDK 0.3.0), signed by the one-time key.
+    struct SweepItem {
         address stealth;
-        address[] tokens;
-        bool eth;
-        uint256 deadline;
+        StealthSweep7702.Sweep sweep;
         bytes sig;
     }
 
@@ -53,7 +50,7 @@ abstract contract StealthSweepCore {
     uint256 public constant MAX_FEE_CAP_BPS = 2000; // hard ceiling: 20%
     bytes3 private constant DELEGATION_PREFIX = 0xef0100;
 
-    address public immutable DRAIN_IMPL;
+    address public immutable SWEEP_IMPL;
     address public immutable REGISTRY;
 
     event BatchSwept(address indexed account, uint256 drains, uint256 permits, address feeToken, uint256 fee, address sponsor);
@@ -64,14 +61,16 @@ abstract contract StealthSweepCore {
     error BadPolicy();
     error FeeTransferFailed();
     error PermitPullFailed(address token);
+    error WrongDestination(address stealth, address to);
+    error FeeRecipientRequired(address stealth);
 
-    constructor(address drainImpl, address registry) {
-        DRAIN_IMPL = drainImpl;
+    constructor(address sweepImpl, address registry) {
+        SWEEP_IMPL = sweepImpl;
         REGISTRY = registry;
     }
 
-    /// @notice True if `a` carries an EIP-7702 delegation designator to DRAIN_IMPL.
-    function isDrainDelegated(address a) public view returns (bool) {
+    /// @notice True if `a` carries an EIP-7702 delegation designator to SWEEP_IMPL.
+    function isSweepDelegated(address a) public view returns (bool) {
         bytes memory code = a.code;
         if (code.length != 23) return false;
         bytes3 prefix;
@@ -80,7 +79,7 @@ abstract contract StealthSweepCore {
             prefix := mload(add(code, 32))
             target := shr(96, mload(add(code, 35)))
         }
-        return prefix == DELEGATION_PREFIX && target == DRAIN_IMPL;
+        return prefix == DELEGATION_PREFIX && target == SWEEP_IMPL;
     }
 
     function _balance(address account, address token) internal view returns (uint256) {
@@ -88,13 +87,13 @@ abstract contract StealthSweepCore {
     }
 
     /// @dev Pulls every item into `account`. `permitSpender` is the address the permits were signed for.
-    function _pull(address account, DrainItem[] calldata drains, PermitItem[] calldata permits, address permitSpender)
+    function _pull(address account, SweepItem[] calldata drains, PermitItem[] calldata permits, address permitSpender)
         internal
     {
         for (uint256 i; i < drains.length; ++i) {
-            DrainItem calldata d = drains[i];
-            if (!isDrainDelegated(d.stealth)) revert NotDelegated(d.stealth);
-            IStealthDrain(d.stealth).drain(account, d.tokens, d.eth, d.deadline, d.sig);
+            SweepItem calldata d = drains[i];
+            if (d.sweep.to != account) revert WrongDestination(d.stealth, d.sweep.to);
+            _sweepOne(d);
         }
         for (uint256 i; i < permits.length; ++i) {
             PermitItem calldata p = permits[i];
@@ -104,6 +103,13 @@ abstract contract StealthSweepCore {
                 p.token.call(abi.encodeWithSelector(0x23b872dd, p.stealth, account, p.value));
             if (!ok || (r.length != 0 && !abi.decode(r, (bool)))) revert PermitPullFailed(p.token);
         }
+    }
+
+    /// @dev A stealth-level fee with feeRecipient == 0 would pay msg.sender, which is this contract. Refuse it.
+    function _sweepOne(SweepItem calldata d) internal {
+        if (!isSweepDelegated(d.stealth)) revert NotDelegated(d.stealth);
+        if (d.sweep.fee != 0 && d.sweep.feeRecipient == address(0)) revert FeeRecipientRequired(d.stealth);
+        StealthSweep7702(payable(d.stealth)).sweep(d.sweep, d.sig);
     }
 
     function _checkFee(Policy memory pol, Fee calldata fee, uint256 swept, address sponsor) internal pure {

@@ -1,1 +1,5 @@
 forge-std/=lib/forge-std/src/
+solady/=lib/solady/src/
+account-abstraction/=lib/account-abstraction/contracts/
+@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/
+kernel/=lib/kernel/src/

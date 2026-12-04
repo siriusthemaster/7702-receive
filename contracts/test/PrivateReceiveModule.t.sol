@@ -34,7 +34,7 @@ contract PrivateReceiveModuleTest is Base {
     }
 
     function test_sponsorBatchSweepIntoSmartAccount() public {
-        StealthSweepCore.DrainItem[] memory d = new StealthSweepCore.DrainItem[](4);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](4);
         for (uint256 i; i < 4; ++i) {
             uint256 pk = _stealthPk(100 + i);
             _fundStealth(pk, 25e6, 0.001 ether);
@@ -53,7 +53,7 @@ contract PrivateReceiveModuleTest is Base {
         evil.installModule(2, address(module), abi.encode(bytes(""), uint16(2000), address(0)));
         uint256 pk = _stealthPk(200);
         _fundStealth(pk, 25e6, 0);
-        StealthSweepCore.DrainItem[] memory d = new StealthSweepCore.DrainItem[](1);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
         d[0] = _item(pk, address(acct), false); // signed for acct
         vm.prank(sponsor);
         vm.expectRevert(); // BadSignature inside the stealth EOA
@@ -96,10 +96,17 @@ contract PrivateReceiveModuleTest is Base {
     function test_feeCapEnforcedForModule() public {
         uint256 pk = _stealthPk(400);
         _fundStealth(pk, 100e6, 0);
-        StealthSweepCore.DrainItem[] memory d = new StealthSweepCore.DrainItem[](1);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
         d[0] = _item(pk, address(acct), false);
         vm.prank(sponsor);
         vm.expectRevert(abi.encodeWithSelector(StealthSweepCore.FeeTooHigh.selector, 5e6, 1e6));
         module.batchSweep(address(acct), d, _noPermits(), StealthSweepCore.Fee(address(usdc), 5e6));
+    }
+
+    function test_installGasFloorStopsSilentSkip() public {
+        MockAccount7579 a2 = new MockAccount7579(owner);
+        vm.prank(owner);
+        vm.expectRevert(PrivateReceiveModule.InstallOutOfGas.selector);
+        a2.installModule{gas: 180_000}(2, address(module), abi.encode(meta, uint16(100), address(0)));
     }
 }

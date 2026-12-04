@@ -1,3 +1,7 @@
 contracts/out/
 contracts/cache/
 ts/node_modules/
+contracts/lib/kernel/
+contracts/lib/solady/
+contracts/lib/openzeppelin-contracts/
+contracts/lib/account-abstraction/

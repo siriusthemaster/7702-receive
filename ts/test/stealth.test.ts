@@ -11,7 +11,9 @@ import {
   stealthAddressFrom,
   stealthPrivateKey,
 } from "../src/stealth.js";
-import { quoteFee, signDrain } from "../src/receive.js";
+import { existsSync } from "node:fs";
+import { hashTypedData } from "viem";
+import { quoteFee, signSweep, sweepDomain, SWEEP_TYPES, type Sweep } from "../src/receive.js";
 
 // Worked example published by ephemeral (never fund these keys).
 const W = {
@@ -52,26 +54,40 @@ test("worked example: P_spend + s_h*G gives the published stealth address and vi
   assert.equal(parseInt(W.s_h.slice(2, 4), 16), 0xc1);
 });
 
-test("signDrain recovers to the stealth address over the expected domain", async () => {
+const SAMPLE: Sweep = {
+  to: "0x000000000000000000000000000000000000dEaD",
+  tokens: ["0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "0xdAC17F958D2ee523a2206206994597C13D831ec7"],
+  sweepEth: true,
+  feeToken: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+  fee: 123456n,
+  feeRecipient: "0x1111111111111111111111111111111111111111",
+  nonce: 3n,
+  deadline: 1_900_000_000n,
+};
+
+test("signSweep recovers to the stealth address over the shared domain", async () => {
   const key = ("0x" + "ab".repeat(32)) as Hex;
-  const to = "0x000000000000000000000000000000000000dEaD";
-  const item = await signDrain({ stealthKey: key, chainId: 31337, to, tokens: [to], eth: true, nonce: 0n, deadline: 99n });
+  const item = await signSweep({ stealthKey: key, chainId: 31337, sweep: SAMPLE });
   const rec = await recoverTypedDataAddress({
-    domain: { name: "EphemeralStealthDrain", version: "1", chainId: 31337, verifyingContract: item.stealth },
-    types: {
-      Drain: [
-        { name: "to", type: "address" },
-        { name: "tokens", type: "address[]" },
-        { name: "eth", type: "bool" },
-        { name: "nonce", type: "uint256" },
-        { name: "deadline", type: "uint256" },
-      ],
-    },
-    primaryType: "Drain",
-    message: { to, tokens: [to], eth: true, nonce: 0n, deadline: 99n },
+    domain: sweepDomain(31337, item.stealth),
+    types: SWEEP_TYPES,
+    primaryType: "Sweep",
+    message: SAMPLE,
     signature: item.sig,
   });
   assert.equal(rec, item.stealth);
+});
+
+// Cross-check against the SDK 0.3.0 implementation (read only, other worker's repo).
+const UPSTREAM = "/workspace/tacit_stealth_spec/sdk/src/sweep.ts";
+test("Sweep digest matches @ephmoney/stealth-receive 0.3.0 sweep7702Digest", { skip: !existsSync(UPSTREAM) }, async () => {
+  const up = await import(UPSTREAM);
+  const stealth = privateKeyToAccount(("0x" + "cd".repeat(32)) as Hex).address;
+  for (const chainId of [1, 8453, 31337]) {
+    const mine = hashTypedData({ domain: sweepDomain(chainId, stealth), types: SWEEP_TYPES, primaryType: "Sweep", message: SAMPLE });
+    const theirs = up.sweep7702Digest(SAMPLE, stealth, chainId);
+    assert.equal(mine.toLowerCase(), String(theirs).toLowerCase());
+  }
 });
 
 test("quoteFee adds margin", () => {

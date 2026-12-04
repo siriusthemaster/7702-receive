@@ -15,7 +15,7 @@ contract PrivateReceive7702 is StealthSweepCore {
 
     error OnlySelf();
 
-    constructor(address drainImpl, address registry) StealthSweepCore(drainImpl, registry) {}
+    constructor(address sweepImpl, address registry) StealthSweepCore(sweepImpl, registry) {}
 
     modifier onlySelf() {
         if (msg.sender != address(this)) revert OnlySelf();
@@ -51,8 +51,8 @@ contract PrivateReceive7702 is StealthSweepCore {
     }
 
     /// @notice Anyone (a sponsor) sweeps one-time stealth addresses into this account.
-    /// Drains are bound to this account by the stealth signatures; permits name this account as spender.
-    function batchSweep(DrainItem[] calldata drains, PermitItem[] calldata permits, Fee calldata fee) external {
+    /// Sweep items are bound to this account by the stealth signatures; permits name this account as spender.
+    function batchSweep(SweepItem[] calldata drains, PermitItem[] calldata permits, Fee calldata fee) external {
         uint256 before = _balance(address(this), fee.token);
         _pull(address(this), drains, permits, address(this));
         uint256 swept = _balance(address(this), fee.token) - before;

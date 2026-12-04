@@ -19,7 +19,10 @@ export const announcementEvent = parseAbiItem(
   "event Announcement(uint256 indexed schemeId, address indexed stealthAddress, address indexed caller, bytes ephemeralPubKey, bytes metadata)",
 );
 
-const ITEM = "(address stealth,address[] tokens,bool eth,uint256 deadline,bytes sig)";
+/** Shared EIP-712 Sweep, identical to StealthSweep7702 in @ephmoney/stealth-receive 0.3.0. */
+export const SWEEP_TUPLE =
+  "(address to,address[] tokens,bool sweepEth,address feeToken,uint256 fee,address feeRecipient,uint256 nonce,uint256 deadline)";
+const ITEM = `(address stealth,${SWEEP_TUPLE} sweep,bytes sig)`;
 const PERMIT = "(address stealth,address token,uint256 value,uint256 deadline,uint8 v,bytes32 r,bytes32 s)";
 const FEE = "(address token,uint256 amount)";
 
@@ -33,10 +36,25 @@ export const moduleAbi = parseAbi([
   `function batchSweep(address account, ${ITEM}[] drains, ${PERMIT}[] permits, ${FEE} fee)`,
   "function isInitialized(address) view returns (bool)",
 ]);
-export const drainAbi = parseAbi(["function drainNonce() view returns (uint256)"]);
+export const sweepImplAbi = parseAbi(["function sweepNonce() view returns (uint256)"]);
+export const batcherAbi = parseAbi([
+  `function sweepMany(${ITEM}[] items)`,
+  `function sweepToSink(${ITEM}[] items, address sink, bytes32[] salts, address[] settleTokens)`,
+]);
+export const sinkAbi = parseAbi(["function sinkAddress(bytes32 salt) view returns (address)"]);
 
 export type Found = { stealthAddress: Address; stealthKey: Hex; blockNumber: bigint; metadata: Hex };
-export type DrainItem = { stealth: Address; tokens: Address[]; eth: boolean; deadline: bigint; sig: Hex };
+export type Sweep = {
+  to: Address;
+  tokens: Address[];
+  sweepEth: boolean;
+  feeToken: Address; // 0x0 = ETH
+  fee: bigint;
+  feeRecipient: Address; // must be explicit when fee != 0 and a batch contract relays
+  nonce: bigint;
+  deadline: bigint;
+};
+export type SweepItem = { stealth: Address; sweep: Sweep; sig: Hex };
 export type Fee = { token: Address; amount: bigint };
 
 /** Scan ERC-5564 announcements for this receiver. The view key finds payments; the spend key derives the one-time keys. */
@@ -72,34 +90,34 @@ export async function scan(
   return out;
 }
 
-const DRAIN_TYPES = {
-  Drain: [
+export const SWEEP_TYPES = {
+  Sweep: [
     { name: "to", type: "address" },
     { name: "tokens", type: "address[]" },
-    { name: "eth", type: "bool" },
+    { name: "sweepEth", type: "bool" },
+    { name: "feeToken", type: "address" },
+    { name: "fee", type: "uint256" },
+    { name: "feeRecipient", type: "address" },
     { name: "nonce", type: "uint256" },
     { name: "deadline", type: "uint256" },
   ],
 } as const;
 
-/** EIP-712 Drain signature by the one-time key. Domain verifyingContract is the stealth address itself. */
-export async function signDrain(p: {
-  stealthKey: Hex;
-  chainId: number;
-  to: Address;
-  tokens: Address[];
-  eth: boolean;
-  nonce: bigint;
-  deadline: bigint;
-}): Promise<DrainItem> {
+/** Domain: name EphemeralStealthSweep, version 1, chainId, verifyingContract = the stealth address itself. */
+export function sweepDomain(chainId: number, stealth: Address) {
+  return { name: "EphemeralStealthSweep", version: "1", chainId, verifyingContract: stealth } as const;
+}
+
+/** EIP-712 Sweep signature by the one-time key. */
+export async function signSweep(p: { stealthKey: Hex; chainId: number; sweep: Sweep }): Promise<SweepItem> {
   const acct = privateKeyToAccount(p.stealthKey);
   const sig = await acct.signTypedData({
-    domain: { name: "EphemeralStealthDrain", version: "1", chainId: p.chainId, verifyingContract: acct.address },
-    types: DRAIN_TYPES,
-    primaryType: "Drain",
-    message: { to: p.to, tokens: p.tokens, eth: p.eth, nonce: p.nonce, deadline: p.deadline },
+    domain: sweepDomain(p.chainId, acct.address),
+    types: SWEEP_TYPES,
+    primaryType: "Sweep",
+    message: p.sweep,
   });
-  return { stealth: acct.address, tokens: p.tokens, eth: p.eth, deadline: p.deadline, sig };
+  return { stealth: acct.address, sweep: p.sweep, sig };
 }
 
 /** True if `a` already carries the 7702 designator 0xef0100 || impl. */
@@ -112,63 +130,104 @@ export type SweepPlan = {
   to: Address;
   data: Hex;
   authorizationList: SignedAuthorization[];
-  items: DrainItem[];
+  items: SweepItem[];
 };
 
+export type Target =
+  | { kind: "7702"; account: Address }
+  | { kind: "module"; module: Address; account: Address }
+  /** Pool sink: item i goes to sink.sinkAddress(salts[i]) and is settled into the pool in the same tx. */
+  | { kind: "sink"; batcher: Address; sink: Address; salts: Hex[]; settleTokens: Address[] }
+  /** Fresh addresses: item i goes to destinations[i]. Send separate plans at different times to avoid tx linkage. */
+  | { kind: "fresh"; batcher: Address; destinations: Address[] };
+
+const ZERO = "0x0000000000000000000000000000000000000000" as Address;
+
 /**
- * Build one sponsor transaction that sweeps many one-time addresses.
- * For each stealth address not yet delegated, the one-time key signs a 7702 authorization to DRAIN_IMPL.
+ * Sign (and, for new one-time addresses, 7702-authorize) every item and encode one sponsor call.
  * All authorizations ride in the same type-4 tx, so N addresses cost one transaction.
- * target: { kind: "7702", account } sweeps into a 7702-upgraded EOA; { kind: "module", module, account } into an ERC-7579 account.
+ * `stealthFee` pays the sponsor from each one-time address (needed for sink and fresh targets, where
+ * the account is not involved); `fee` is the account-level fee for 7702 and module targets.
  */
+export async function signItems(p: {
+  client: PublicClient;
+  chainId: number;
+  sweepImpl: Address;
+  found: Pick<Found, "stealthKey">[];
+  destinations: Address[];
+  tokens: Address[];
+  eth: boolean;
+  stealthFee?: { token: Address; amountPerItem: bigint; recipient: Address };
+  deadlineSec?: number;
+}): Promise<{ items: SweepItem[]; authorizationList: SignedAuthorization[] }> {
+  const block = await p.client.getBlock();
+  const deadline = block.timestamp + BigInt(p.deadlineSec ?? 3600);
+  const items: SweepItem[] = [];
+  const authorizationList: SignedAuthorization[] = [];
+  for (let i = 0; i < p.found.length; i++) {
+    const key = p.found[i]!.stealthKey;
+    const addr = privateKeyToAccount(key).address;
+    let nonce = 0n;
+    if (await isDelegatedTo(p.client, addr, p.sweepImpl)) {
+      nonce = (await p.client.readContract({ address: addr, abi: sweepImplAbi, functionName: "sweepNonce" })) as bigint;
+    } else {
+      const txNonce = await p.client.getTransactionCount({ address: addr });
+      authorizationList.push(await signAuthorization({ privateKey: key, chainId: p.chainId, address: p.sweepImpl, nonce: txNonce }));
+    }
+    const sweep: Sweep = {
+      to: p.destinations[i]!,
+      tokens: p.tokens,
+      sweepEth: p.eth,
+      feeToken: p.stealthFee?.token ?? ZERO,
+      fee: p.stealthFee?.amountPerItem ?? 0n,
+      feeRecipient: p.stealthFee?.recipient ?? ZERO,
+      nonce,
+      deadline,
+    };
+    items.push(await signSweep({ stealthKey: key, chainId: p.chainId, sweep }));
+  }
+  return { items, authorizationList };
+}
+
 export async function buildBatchSweep(p: {
   client: PublicClient;
   chainId: number;
-  drainImpl: Address;
-  target: { kind: "7702"; account: Address } | { kind: "module"; module: Address; account: Address };
+  sweepImpl: Address;
+  target: Target;
   found: Pick<Found, "stealthKey">[];
   tokens: Address[];
   eth: boolean;
-  fee: Fee;
+  fee?: Fee;
+  stealthFee?: { token: Address; amountPerItem: bigint; recipient: Address };
   deadlineSec?: number;
-  extraAuthorizations?: SignedAuthorization[];
 }): Promise<SweepPlan> {
-  const block = await p.client.getBlock();
-  const deadline = block.timestamp + BigInt(p.deadlineSec ?? 3600);
-  const items: DrainItem[] = [];
-  const authorizationList = [...(p.extraAuthorizations ?? [])];
-  for (const f of p.found) {
-    const addr = privateKeyToAccount(f.stealthKey).address;
-    let nonce = 0n;
-    if (await isDelegatedTo(p.client, addr, p.drainImpl)) {
-      nonce = (await p.client.readContract({ address: addr, abi: drainAbi, functionName: "drainNonce" })) as bigint;
-    } else {
-      const txNonce = await p.client.getTransactionCount({ address: addr });
-      authorizationList.push(
-        await signAuthorization({ privateKey: f.stealthKey, chainId: p.chainId, address: p.drainImpl, nonce: txNonce }),
-      );
-    }
-    items.push(
-      await signDrain({
-        stealthKey: f.stealthKey,
-        chainId: p.chainId,
-        to: p.target.account,
-        tokens: p.tokens,
-        eth: p.eth,
-        nonce,
-        deadline,
-      }),
-    );
+  const t = p.target;
+  let destinations: Address[];
+  if (t.kind === "7702" || t.kind === "module") destinations = p.found.map(() => t.account);
+  else if (t.kind === "fresh") destinations = t.destinations;
+  else {
+    if (t.salts.length !== p.found.length) throw new Error("one salt per item");
+    destinations = [];
+    for (const salt of t.salts)
+      destinations.push((await p.client.readContract({ address: t.sink, abi: sinkAbi, functionName: "sinkAddress", args: [salt] })) as Address);
   }
-  const data =
-    p.target.kind === "7702"
-      ? encodeFunctionData({ abi: delegateAbi, functionName: "batchSweep", args: [items, [], p.fee] })
-      : encodeFunctionData({
-          abi: moduleAbi,
-          functionName: "batchSweep",
-          args: [p.target.account, items, [], p.fee],
-        });
-  const to = p.target.kind === "7702" ? p.target.account : p.target.module;
+  const { items, authorizationList } = await signItems({ ...p, destinations });
+  const fee = p.fee ?? { token: ZERO, amount: 0n };
+  let to: Address;
+  let data: Hex;
+  if (t.kind === "7702") {
+    to = t.account;
+    data = encodeFunctionData({ abi: delegateAbi, functionName: "batchSweep", args: [items, [], fee] });
+  } else if (t.kind === "module") {
+    to = t.module;
+    data = encodeFunctionData({ abi: moduleAbi, functionName: "batchSweep", args: [t.account, items, [], fee] });
+  } else if (t.kind === "sink") {
+    to = t.batcher;
+    data = encodeFunctionData({ abi: batcherAbi, functionName: "sweepToSink", args: [items, t.sink, t.salts, t.settleTokens] });
+  } else {
+    to = t.batcher;
+    data = encodeFunctionData({ abi: batcherAbi, functionName: "sweepMany", args: [items] });
+  }
   return { to, data, authorizationList, items };
 }
 

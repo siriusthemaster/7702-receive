@@ -2,7 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {Base} from "./Base.t.sol";
-import {StealthDrain7702} from "../src/StealthDrain7702.sol";
+import {StealthSweep7702} from "../src/vendor/StealthSweep7702.sol";
 import {StealthSweepCore} from "../src/StealthSweepCore.sol";
 import {PrivateReceive7702} from "../src/PrivateReceive7702.sol";
 
@@ -36,7 +36,7 @@ contract PrivateReceive7702Test is Base {
     }
 
     function test_batchSweepThreeStealthsOneTx() public {
-        StealthSweepCore.DrainItem[] memory d = new StealthSweepCore.DrainItem[](3);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](3);
         for (uint256 i; i < 3; ++i) {
             uint256 pk = _stealthPk(i);
             _fundStealth(pk, 100e6, 0.01 ether);
@@ -51,14 +51,14 @@ contract PrivateReceive7702Test is Base {
             address s = vm.addr(_stealthPk(i));
             assertEq(usdc.balanceOf(s), 0);
             assertEq(s.balance, 0);
-            assertEq(StealthDrain7702(payable(s)).drainNonce(), 1);
+            assertEq(StealthSweep7702(payable(s)).sweepNonce(), 1);
         }
     }
 
     function test_feeInEth() public {
         uint256 pk = _stealthPk(7);
         _fundStealth(pk, 0, 1 ether);
-        StealthSweepCore.DrainItem[] memory d = new StealthSweepCore.DrainItem[](1);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
         d[0] = _item(pk, main, true);
         uint256 b = sponsor.balance;
         vm.prank(sponsor);
@@ -70,7 +70,7 @@ contract PrivateReceive7702Test is Base {
     function test_feeAboveCapReverts() public {
         uint256 pk = _stealthPk(1);
         _fundStealth(pk, 100e6, 0);
-        StealthSweepCore.DrainItem[] memory d = new StealthSweepCore.DrainItem[](1);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
         d[0] = _item(pk, main, false);
         vm.prank(sponsor);
         vm.expectRevert(abi.encodeWithSelector(StealthSweepCore.FeeTooHigh.selector, 2e6, 1e6));
@@ -82,7 +82,7 @@ contract PrivateReceive7702Test is Base {
         _acct().setPolicy(100, sponsor);
         uint256 pk = _stealthPk(2);
         _fundStealth(pk, 100e6, 0);
-        StealthSweepCore.DrainItem[] memory d = new StealthSweepCore.DrainItem[](1);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
         d[0] = _item(pk, main, false);
         address other = makeAddr("other");
         vm.prank(other);
@@ -101,34 +101,60 @@ contract PrivateReceive7702Test is Base {
 
     function test_sponsorCannotRedirect() public {
         uint256 pk = _stealthPk(3);
-        address s = _fundStealth(pk, 100e6, 0);
-        bytes memory sig = _drainSig(pk, main, _tokens1(), false, block.timestamp + 1 hours);
-        address[] memory t = _tokens1();
+        _fundStealth(pk, 100e6, 0);
+        StealthSweepCore.SweepItem memory it = _item(pk, main, false);
+        it.sweep.to = sponsor; // tamper
         vm.prank(sponsor);
-        vm.expectRevert(StealthDrain7702.BadSignature.selector);
-        StealthDrain7702(payable(s)).drain(sponsor, t, false, block.timestamp + 1 hours, sig);
+        vm.expectRevert(StealthSweep7702.BadSignature.selector);
+        StealthSweep7702(payable(it.stealth)).sweep(it.sweep, it.sig);
+    }
+
+    function test_wrongDestinationRefusedByAccount() public {
+        uint256 pk = _stealthPk(13);
+        _fundStealth(pk, 1e6, 0);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
+        d[0] = _item(pk, sponsor, false); // validly signed, but for another destination
+        vm.expectRevert(abi.encodeWithSelector(StealthSweepCore.WrongDestination.selector, d[0].stealth, sponsor));
+        _acct().batchSweep(d, _noPermits(), StealthSweepCore.Fee(address(0), 0));
+    }
+
+    function test_stealthFeeNeedsExplicitRecipient() public {
+        uint256 pk = _stealthPk(14);
+        address s = _fundStealth(pk, 10e6, 0);
+        StealthSweep7702.Sweep memory sw = _sweep(s, main, _tokens1(), false, block.timestamp + 1 hours);
+        sw.feeToken = address(usdc);
+        sw.fee = 1e6;
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
+        d[0] = StealthSweepCore.SweepItem(s, sw, _sign(pk, sw));
+        vm.expectRevert(abi.encodeWithSelector(StealthSweepCore.FeeRecipientRequired.selector, s));
+        _acct().batchSweep(d, _noPermits(), StealthSweepCore.Fee(address(0), 0));
+        sw.feeRecipient = sponsor;
+        d[0] = StealthSweepCore.SweepItem(s, sw, _sign(pk, sw));
+        _acct().batchSweep(d, _noPermits(), StealthSweepCore.Fee(address(0), 0));
+        assertEq(usdc.balanceOf(sponsor), 1e6);
+        assertEq(usdc.balanceOf(main), 9e6);
     }
 
     function test_replayReverts() public {
         uint256 pk = _stealthPk(4);
         _fundStealth(pk, 100e6, 0);
-        StealthSweepCore.DrainItem[] memory d = new StealthSweepCore.DrainItem[](1);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
         d[0] = _item(pk, main, false);
         vm.prank(sponsor);
         _acct().batchSweep(d, _noPermits(), StealthSweepCore.Fee(address(0), 0));
         vm.prank(sponsor);
-        vm.expectRevert(StealthDrain7702.BadSignature.selector); // nonce moved, digest changes
+        vm.expectRevert(StealthSweep7702.BadNonce.selector); // nonce moved
         _acct().batchSweep(d, _noPermits(), StealthSweepCore.Fee(address(0), 0));
     }
 
     function test_expiredReverts() public {
         uint256 pk = _stealthPk(5);
         _fundStealth(pk, 100e6, 0);
-        StealthSweepCore.DrainItem[] memory d = new StealthSweepCore.DrainItem[](1);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
         d[0] = _item(pk, main, false);
         vm.warp(block.timestamp + 2 hours);
         vm.prank(sponsor);
-        vm.expectRevert(StealthDrain7702.Expired.selector);
+        vm.expectRevert(StealthSweep7702.Expired.selector);
         _acct().batchSweep(d, _noPermits(), StealthSweepCore.Fee(address(0), 0));
     }
 
@@ -136,8 +162,8 @@ contract PrivateReceive7702Test is Base {
         uint256 pk = _stealthPk(6);
         address s = vm.addr(pk);
         usdc.mint(s, 1e6); // never delegated
-        StealthSweepCore.DrainItem[] memory d = new StealthSweepCore.DrainItem[](1);
-        d[0] = StealthSweepCore.DrainItem(s, _tokens1(), false, block.timestamp + 1, "");
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
+        d[0] = StealthSweepCore.SweepItem(s, _sweep(address(drainImpl), main, _tokens1(), false, block.timestamp + 1), "");
         vm.expectRevert(abi.encodeWithSelector(StealthSweepCore.NotDelegated.selector, s));
         _acct().batchSweep(d, _noPermits(), StealthSweepCore.Fee(address(0), 0));
     }
@@ -174,9 +200,9 @@ contract PrivateReceive7702Test is Base {
         address[] memory t = new address[](2);
         t[0] = address(usdc);
         t[1] = address(dai);
-        uint256 dl = block.timestamp + 1 hours;
-        StealthSweepCore.DrainItem[] memory d = new StealthSweepCore.DrainItem[](1);
-        d[0] = StealthSweepCore.DrainItem(s, t, false, dl, _drainSig(pk, main, t, false, dl));
+        StealthSweep7702.Sweep memory sw = _sweep(s, main, t, false, block.timestamp + 1 hours);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
+        d[0] = StealthSweepCore.SweepItem(s, sw, _sign(pk, sw));
         uint256 pk2 = _stealthPk(11);
         usdc.mint(vm.addr(pk2), 20e6);
         StealthSweepCore.PermitItem[] memory p = new StealthSweepCore.PermitItem[](1);
@@ -193,7 +219,7 @@ contract PrivateReceive7702Test is Base {
         _acct().setPolicy(cap, address(0));
         uint256 pk = _stealthPk(12);
         _fundStealth(pk, amt, 0);
-        StealthSweepCore.DrainItem[] memory d = new StealthSweepCore.DrainItem[](1);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
         d[0] = _item(pk, main, false);
         uint256 maxFee = uint256(amt) * cap / 10_000;
         vm.prank(sponsor);

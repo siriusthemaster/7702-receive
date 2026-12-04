@@ -18,15 +18,20 @@ interface IERC7579Execution {
 contract PrivateReceiveModule is StealthSweepCore {
     uint256 public constant TYPE_EXECUTOR = 2;
     bytes32 private constant MODE_SINGLE = bytes32(0);
+    uint256 private constant REGISTER_GAS_FLOOR = 200_000;
 
     mapping(address account => Policy) internal _policy;
     mapping(address account => bool) public isInitialized;
+    mapping(address account => bytes) public metaOf;
+
+    event MetaRegistered(address indexed account);
 
     error NotInstalled(address account);
     error AlreadyInstalled(address account);
     error PermitNeedsAccount();
+    error InstallOutOfGas();
 
-    constructor(address drainImpl, address registry) StealthSweepCore(drainImpl, registry) {}
+    constructor(address sweepImpl, address registry) StealthSweepCore(sweepImpl, registry) {}
 
     // ----- ERC-7579 module interface -----
 
@@ -41,14 +46,34 @@ contract PrivateReceiveModule is StealthSweepCore {
         if (cap > MAX_FEE_CAP_BPS) revert BadPolicy();
         isInitialized[msg.sender] = true;
         _policy[msg.sender] = Policy(cap, sponsor);
+        metaOf[msg.sender] = meta;
+        // Some accounts (Kernel v4) call onInstall before the executor is marked installed, so a
+        // callback into executeFromExecutor reverts there. Try now; syncRegistry() finishes it later.
         if (meta.length != 0) {
-            _exec(msg.sender, REGISTRY, 0, abi.encodeCall(IERC6538Registry.registerKeys, (1, meta)));
+            // Gas floor so eth_estimateGas cannot settle on a value where the registration silently OOGs
+            // (a nested 63/64 forward can leave enough gas to "succeed" without it).
+            if (gasleft() < REGISTER_GAS_FLOOR) revert InstallOutOfGas();
+            try IERC7579Execution(msg.sender).executeFromExecutor(
+                MODE_SINGLE, abi.encodePacked(REGISTRY, uint256(0), abi.encodeCall(IERC6538Registry.registerKeys, (1, meta)))
+            ) {
+                emit MetaRegistered(msg.sender);
+            } catch {}
         }
+    }
+
+    /// @notice Permissionless: push the meta-address the account approved at install into ERC-6538.
+    /// Safe for anyone to call, it can only write the stored value.
+    function syncRegistry(address account) external {
+        if (!isInitialized[account]) revert NotInstalled(account);
+        bytes memory meta = metaOf[account];
+        _exec(account, REGISTRY, 0, abi.encodeCall(IERC6538Registry.registerKeys, (1, meta)));
+        emit MetaRegistered(account);
     }
 
     function onUninstall(bytes calldata) external {
         delete isInitialized[msg.sender];
         delete _policy[msg.sender];
+        delete metaOf[msg.sender];
     }
 
     // ----- config -----
@@ -66,10 +91,10 @@ contract PrivateReceiveModule is StealthSweepCore {
     // ----- sweep -----
 
     /// @notice Sweep one-time stealth addresses into `account`.
-    /// Drain items are safe for anyone to relay: each stealth signature fixes `account` as destination.
+    /// Sweep items are safe for anyone to relay: each stealth signature fixes `account` as destination.
     /// Permit items name this module as spender, so only the account itself may use them (for example
     /// from an ERC-4337 UserOperation paid by a paymaster); otherwise a relayer could redirect them.
-    function batchSweep(address account, DrainItem[] calldata drains, PermitItem[] calldata permits, Fee calldata fee)
+    function batchSweep(address account, SweepItem[] calldata drains, PermitItem[] calldata permits, Fee calldata fee)
         external
     {
         if (!isInitialized[account]) revert NotInstalled(account);

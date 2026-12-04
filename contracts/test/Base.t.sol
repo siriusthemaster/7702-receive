@@ -2,13 +2,13 @@
 pragma solidity ^0.8.28;
 
 import {Test} from "forge-std/Test.sol";
-import {StealthDrain7702} from "../src/StealthDrain7702.sol";
+import {StealthSweep7702} from "../src/vendor/StealthSweep7702.sol";
 import {StealthSweepCore} from "../src/StealthSweepCore.sol";
 import {ERC6538Registry} from "./mocks/ERC6538Registry.sol";
 import {MockERC20Permit} from "./mocks/MockERC20Permit.sol";
 
 abstract contract Base is Test {
-    StealthDrain7702 drainImpl;
+    StealthSweep7702 drainImpl;
     ERC6538Registry registry;
     MockERC20Permit usdc;
     MockERC20Permit dai;
@@ -16,7 +16,7 @@ abstract contract Base is Test {
     bytes meta = abi.encodePacked(hex"02", keccak256("spend"), hex"03", keccak256("view"));
 
     function _baseSetUp() internal {
-        drainImpl = new StealthDrain7702();
+        drainImpl = new StealthSweep7702();
         registry = new ERC6538Registry();
         usdc = new MockERC20Permit("USD Coin", "USDC");
         dai = new MockERC20Permit("Dai", "DAI");
@@ -40,21 +40,33 @@ abstract contract Base is Test {
         t[0] = address(usdc);
     }
 
-    function _drainSig(uint256 pk, address to, address[] memory tokens, bool eth, uint256 deadline)
+    function _sweep(address stealth, address to, address[] memory tokens, bool eth, uint256 deadline)
         internal
         view
-        returns (bytes memory)
+        returns (StealthSweep7702.Sweep memory sw)
     {
-        address s = vm.addr(pk);
-        bytes32 digest = StealthDrain7702(payable(s)).drainDigest(to, tokens, eth, StealthDrain7702(payable(s)).drainNonce(), deadline);
+        sw = StealthSweep7702.Sweep({
+            to: to,
+            tokens: tokens,
+            sweepEth: eth,
+            feeToken: address(0),
+            fee: 0,
+            feeRecipient: address(0),
+            nonce: StealthSweep7702(payable(stealth)).sweepNonce(),
+            deadline: deadline
+        });
+    }
+
+    function _sign(uint256 pk, StealthSweep7702.Sweep memory sw) internal view returns (bytes memory) {
+        bytes32 digest = StealthSweep7702(payable(vm.addr(pk))).sweepDigest(sw);
         (uint8 v, bytes32 r, bytes32 ss) = vm.sign(pk, digest);
         return abi.encodePacked(r, ss, v);
     }
 
-    function _item(uint256 pk, address to, bool eth) internal view returns (StealthSweepCore.DrainItem memory d) {
-        address[] memory t = _tokens1();
-        uint256 dl = block.timestamp + 1 hours;
-        d = StealthSweepCore.DrainItem(vm.addr(pk), t, eth, dl, _drainSig(pk, to, t, eth, dl));
+    function _item(uint256 pk, address to, bool eth) internal view returns (StealthSweepCore.SweepItem memory d) {
+        address s = vm.addr(pk);
+        StealthSweep7702.Sweep memory sw = _sweep(s, to, _tokens1(), eth, block.timestamp + 1 hours);
+        d = StealthSweepCore.SweepItem(s, sw, _sign(pk, sw));
     }
 
     function _permitItem(uint256 pk, address spender, uint256 value)
@@ -79,7 +91,7 @@ abstract contract Base is Test {
         p = new StealthSweepCore.PermitItem[](0);
     }
 
-    function _noDrains() internal pure returns (StealthSweepCore.DrainItem[] memory d) {
-        d = new StealthSweepCore.DrainItem[](0);
+    function _noDrains() internal pure returns (StealthSweepCore.SweepItem[] memory d) {
+        d = new StealthSweepCore.SweepItem[](0);
     }
 }

@@ -9,7 +9,10 @@ import {
   formatEther,
   formatUnits,
   http,
+  encodeAbiParameters,
+  encodeFunctionData,
   parseAbi,
+  parseAbiItem,
   parseEther,
   type Address,
   type Hex,
@@ -17,15 +20,18 @@ import {
 import { foundry } from "viem/chains";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { deriveStealthAddress, generateStealthKeys, type StealthKeys } from "../src/stealth.js";
+import { buildUserOp, entryPointAbi, handleOpsData, sweepCallData, type PermitItem } from "../src/aa.js";
 import {
   ANNOUNCER,
   REGISTRY,
   autoSweepOnce,
   buildBatchSweep,
   delegateAbi,
+  moduleAbi,
   isDelegatedTo,
   quoteFee,
   scan,
+  signItems,
   type Found,
   type SweepPlan,
 } from "../src/receive.js";
@@ -36,7 +42,7 @@ const art = (file: string, name: string) => {
   return { abi: j.abi, bytecode: j.bytecode.object as Hex, deployed: j.deployedBytecode.object as Hex };
 };
 
-const PORT = 8600 + Math.floor(Math.random() * 300);
+const PORT = Number(process.env.PORT ?? 8600 + Math.floor(Math.random() * 300));
 const RPC = `http://127.0.0.1:${PORT}`;
 // anvil's public dev account 0, used only as deployer + sponsor on this throwaway chain
 const SPONSOR_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as Hex;
@@ -45,6 +51,8 @@ const anvil = spawn(process.env.ANVIL ?? "anvil", ["--hardfork", "prague", "--po
   stdio: "ignore",
 });
 const log = (...a: unknown[]) => console.log(...a);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const encodeFunctionDataLocal = (abi: any, functionName: string, args: unknown[]) => encodeFunctionData({ abi, functionName, args } as never);
 
 async function main() {
   const chain = { ...foundry, rpcUrls: { default: { http: [RPC] } } };
@@ -74,12 +82,12 @@ async function main() {
   await pub.request({ method: "anvil_setCode" as never, params: [REGISTRY, reg.deployed] as never });
   await pub.request({ method: "anvil_setCode" as never, params: [ANNOUNCER, ann.deployed] as never });
 
-  const drainImpl = await deploy(art("StealthDrain7702.sol", "StealthDrain7702"));
-  const delegateImpl = await deploy(art("PrivateReceive7702.sol", "PrivateReceive7702"), [drainImpl, REGISTRY]);
-  const module = await deploy(art("PrivateReceiveModule.sol", "PrivateReceiveModule"), [drainImpl, REGISTRY]);
+  const sweepImpl = await deploy(art("StealthSweep7702.sol", "StealthSweep7702"));
+  const delegateImpl = await deploy(art("PrivateReceive7702.sol", "PrivateReceive7702"), [sweepImpl, REGISTRY]);
+  const module = await deploy(art("PrivateReceiveModule.sol", "PrivateReceiveModule"), [sweepImpl, REGISTRY]);
   const tokenArt = art("MockERC20Permit.sol", "MockERC20Permit");
   const usdc = await deploy(tokenArt, ["USD Coin", "USDC"]);
-  log(`chain ${chainId} | drainImpl ${drainImpl} | delegate ${delegateImpl} | module ${module} | USDC ${usdc}`);
+  log(`chain ${chainId} | sweepImpl ${sweepImpl} | delegate ${delegateImpl} | module ${module} | USDC ${usdc}`);
 
   const erc20 = parseAbi([
     "function mint(address,uint256)",
@@ -159,7 +167,7 @@ async function main() {
 
   const tokens = [usdc];
   const planA = (found: Pick<Found, "stealthKey">[]) => (fee: bigint) =>
-    buildBatchSweep({ client: pub, chainId, drainImpl, target: { kind: "7702", account: mainAddr }, found, tokens, eth: true, fee: { token: usdc, amount: fee } });
+    buildBatchSweep({ client: pub, chainId, sweepImpl, target: { kind: "7702", account: mainAddr }, found, tokens, eth: true, fee: { token: usdc, amount: fee } });
 
   const ethBefore = await pub.getBalance({ address: mainAddr });
   const sA = await sweepWithFee(() => planA(foundA)(0n), planA(foundA), (200n * 10n ** 6n) / 100n);
@@ -201,7 +209,6 @@ async function main() {
   const acctArt = art("MockAccount7579.sol", "MockAccount7579");
   const acct = await deploy(acctArt, [owner.account.address]);
   const keysB: StealthKeys = generateStealthKeys();
-  const { encodeAbiParameters } = await import("viem");
   const initData = encodeAbiParameters(
     [{ type: "bytes" }, { type: "uint16" }, { type: "address" }],
     [keysB.metaAddress, 50, sponsorAddr], // 0.5% cap, only this sponsor
@@ -217,7 +224,7 @@ async function main() {
   const foundB = await scan(pub, keysB, { fromBlock: fromBlockB });
   assert.equal(foundB.length, 4);
   const planB = (fee: bigint) =>
-    buildBatchSweep({ client: pub, chainId, drainImpl, target: { kind: "module", module, account: acct }, found: foundB, tokens, eth: false, fee: { token: usdc, amount: fee } });
+    buildBatchSweep({ client: pub, chainId, sweepImpl, target: { kind: "module", module, account: acct }, found: foundB, tokens, eth: false, fee: { token: usdc, amount: fee } });
   const sponsorUsdc0 = await bal(sponsorAddr);
   const sB = await sweepWithFee(() => planB(0n), planB, (2000n * 10n ** 6n) / 200n);
   assert.equal(await bal(acct), 2000n * 10n ** 6n - sB.fee);
@@ -234,7 +241,7 @@ async function main() {
   const fromBlockB2 = await pub.getBlockNumber();
   await pay(regB, 10n * 10n ** 6n, "0");
   const foundB2 = await scan(pub, keysB, { fromBlock: fromBlockB2 });
-  const planRogue = await buildBatchSweep({ client: pub, chainId, drainImpl, target: { kind: "module", module, account: acct }, found: foundB2, tokens, eth: false, fee: { token: usdc, amount: 1n } });
+  const planRogue = await buildBatchSweep({ client: pub, chainId, sweepImpl, target: { kind: "module", module, account: acct }, found: foundB2, tokens, eth: false, fee: { token: usdc, amount: 1n } });
   await assert.rejects(
     rogue.sendTransaction({ to: planRogue.to, data: planRogue.data, authorizationList: planRogue.authorizationList, gas: 500_000n }).then((hash) =>
       pub.waitForTransactionReceipt({ hash }).then((r) => {
@@ -243,6 +250,122 @@ async function main() {
     ),
   );
   log(`B  rogue sponsor asking for a fee: reverted, account policy names one sponsor (reason covered in forge test_sponsorAllowlist)`);
+
+  // ---------- C. Real Kernel v4 account + real EntryPoint v0.8 + SweepPaymaster, local bundler ----------
+  const ep = await deploy(art("EntryPoint.sol", "EntryPoint"));
+  const uups = await deploy(art("KernelUUPS.sol", "KernelUUPS"), [ep]);
+  const kEcdsa = await deploy(art("KernelImmutableECDSA.sol", "KernelImmutableECDSA"), [ep]);
+  const factory = await deploy(art("KernelFactory.sol", "KernelFactory"), [uups, kEcdsa]);
+  const batchSweepSel = "0x" + (await import("viem")).toFunctionSelector(moduleAbi[0] as never).slice(2);
+  const pmArt = art("SweepPaymaster.sol", "SweepPaymaster");
+  const pm = await deploy(pmArt, [ep, module, batchSweepSel, usdc, 100_000n]);
+  await pub.waitForTransactionReceipt({ hash: await sponsor.writeContract({ address: pm, abi: pmArt.abi, functionName: "deposit", value: parseEther("1") }) });
+
+  const ownerCKey = generatePrivateKey();
+  const ownerC = privateKeyToAccount(ownerCKey).address;
+  const keysC = generateStealthKeys();
+  const factoryAbi = parseAbi([
+    "struct Install { uint256 moduleType; address module; bytes moduleData; bytes internalData; }",
+    "function deployECDSA(address signer, Install[] initialPackages, uint256 nonce) payable returns (address)",
+    "function getECDSAAddress(address signer, Install[] initialPackages, uint256 nonce) view returns (address)",
+  ]);
+  const pkgs = [{ moduleType: 2n, module, moduleData: encodeAbiParameters([{ type: "bytes" }, { type: "uint16" }, { type: "address" }], [keysC.metaAddress, 100, "0x0000000000000000000000000000000000000000"]), internalData: "0x" as Hex }];
+  const kernelAcct = (await pub.readContract({ address: factory, abi: factoryAbi, functionName: "getECDSAAddress", args: [ownerC, pkgs, 0n] })) as Address;
+  assert.equal(await pub.getCode({ address: kernelAcct }), undefined);
+  log(`C  Kernel v4 account ${kernelAcct} (counterfactual, owner key fresh), EntryPoint v0.8 ${ep}, paymaster ${pm}`);
+
+  // Payments arrive before the account exists: 3 one-time addresses (7702 path) + 1 permit-only.
+  const fromBlockC = await pub.getBlockNumber();
+  for (const amt of [70n, 20n, 10n]) await pay(keysC.metaAddress, amt * 10n ** 6n, "0");
+  const permitPay = deriveStealthAddress(keysC.metaAddress);
+  await pub.waitForTransactionReceipt({ hash: await sponsor.writeContract({ address: usdc, abi: erc20, functionName: "mint", args: [permitPay.stealthAddress, 50n * 10n ** 6n] }) });
+  await pub.waitForTransactionReceipt({
+    hash: await payer.writeContract({ address: ANNOUNCER, abi: announcerAbi, functionName: "announce", args: [1n, permitPay.stealthAddress, permitPay.ephemeralPublicKey, ("0x" + permitPay.viewTag.toString(16).padStart(2, "0")) as Hex] }),
+  });
+  const foundC = await scan(pub, keysC, { fromBlock: fromBlockC });
+  assert.equal(foundC.length, 4);
+  const permitFound = foundC.find((f) => f.stealthAddress === permitPay.stealthAddress)!;
+  const sweepFound = foundC.filter((f) => f !== permitFound);
+  const { items: itemsC, authorizationList: authsC } = await signItems({
+    client: pub, chainId, sweepImpl, found: sweepFound, destinations: sweepFound.map(() => kernelAcct), tokens, eth: false,
+  });
+  const latest = await pub.getBlock();
+  const permitDeadline = latest.timestamp + 3600n;
+  const permitSig = await privateKeyToAccount(permitFound.stealthKey).signTypedData({
+    domain: { name: "USD Coin", version: "1", chainId, verifyingContract: usdc },
+    types: { Permit: [{ name: "owner", type: "address" }, { name: "spender", type: "address" }, { name: "value", type: "uint256" }, { name: "nonce", type: "uint256" }, { name: "deadline", type: "uint256" }] },
+    primaryType: "Permit",
+    message: { owner: permitFound.stealthAddress, spender: module, value: 50n * 10n ** 6n, nonce: 0n, deadline: permitDeadline },
+  });
+  const { parseSignature } = await import("viem");
+  const ps = parseSignature(permitSig);
+  const permitItem: PermitItem = { stealth: permitFound.stealthAddress, token: usdc, value: 50n * 10n ** 6n, deadline: permitDeadline, v: Number(ps.v ?? BigInt(27 + (ps.yParity ?? 0))), r: ps.r, s: ps.s };
+
+  const pmFee = 500_000n; // 0.5 USDC back to the paymaster, in the same UserOp
+  const initCode = (await import("viem")).concat([factory, encodeFunctionDataLocal(factoryAbi, "deployECDSA", [ownerC, pkgs, 0n])]);
+  const callData = sweepCallData({ account: kernelAcct, module, items: itemsC, permits: [permitItem], paymaster: pm, feeToken: usdc, paymasterFee: pmFee });
+  const base = latest.baseFeePerGas ?? 1_000_000_000n;
+  const op = await buildUserOp({ client: pub, entryPoint: ep, sender: kernelAcct, ownerKey: ownerCKey, callData, initCode, paymaster: pm, maxFeePerGas: base * 2n + 1_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n });
+  const dep0 = (await pub.readContract({ address: ep, abi: entryPointAbi, functionName: "balanceOf", args: [pm] })) as bigint;
+  // Local bundler: handleOps in a type-4 tx that also carries the one-time 7702 authorizations.
+  const hC = await sponsor.sendTransaction({ to: ep, data: handleOpsData([op], sponsorAddr), authorizationList: authsC, gas: 3_000_000n });
+  const rC = await pub.waitForTransactionReceipt({ hash: hC });
+  assert.equal(rC.status, "success");
+  const opEvent = parseAbiItem("event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)");
+  const { decodeEventLog } = await import("viem");
+  const evs = rC.logs.flatMap((l) => { try { return [decodeEventLog({ abi: [opEvent], data: l.data, topics: l.topics })]; } catch { return []; } });
+  assert.equal(evs.length, 1);
+  assert.equal((evs[0]!.args as { success: boolean }).success, true);
+  assert.ok((await pub.getCode({ address: kernelAcct }))!.length > 2);
+  assert.equal(await bal(kernelAcct), 150n * 10n ** 6n - pmFee);
+  assert.equal(await pub.getBalance({ address: kernelAcct }), 0n);
+  const dep1 = (await pub.readContract({ address: ep, abi: entryPointAbi, functionName: "balanceOf", args: [pm] })) as bigint;
+  assert.ok(dep1 < dep0);
+  log(
+    `C  ONE handleOps tx: deployed Kernel, swept 3 one-time addresses (3 authorizations) + 1 permit, paid paymaster ${formatUnits(pmFee, 6)} USDC in-band | ` +
+      `gas ${rC.gasUsed} | account got ${formatUnits(await bal(kernelAcct), 6)} USDC, holds 0 ETH | paymaster deposit -${formatEther(dep0 - dep1)} ETH`,
+  );
+  const syncAbi = parseAbi(["function syncRegistry(address)"]);
+  await pub.waitForTransactionReceipt({ hash: await sponsor.writeContract({ address: module, abi: syncAbi, functionName: "syncRegistry", args: [kernelAcct] }) });
+  const regC = await pub.readContract({ address: REGISTRY, abi: registryAbi, functionName: "stealthMetaAddressOf", args: [kernelAcct, 1n] });
+  assert.equal(regC.toLowerCase(), keysC.metaAddress.toLowerCase());
+  log(`C  syncRegistry: Kernel's meta-address now in ERC-6538 (Kernel runs onInstall before the executor is live)`);
+
+  // ---------- D. Sink: sweep to a shielded pool, one commitment per payment, account never named ----------
+  const poolArt = art("MockShieldedPool.sol", "MockShieldedPool");
+  const pool = await deploy(poolArt);
+  const sink = await deploy(art("ShieldedPoolSink.sol", "ShieldedPoolSink"), [pool]);
+  const batcher = await deploy(art("StealthSinkBatcher.sol", "StealthSinkBatcher"), [sweepImpl]);
+  const fromBlockD = await pub.getBlockNumber();
+  for (const amt of [12n, 34n, 56n]) await pay(regMeta, amt * 10n ** 6n, "0"); // to the same user as part A
+  const foundD = await scan(pub, keysA, { fromBlock: fromBlockD });
+  assert.equal(foundD.length, 3);
+  const { keccak256 } = await import("viem");
+  const secrets = foundD.map(() => generatePrivateKey());
+  const commits = secrets.map((x) => keccak256(encodeAbiParameters([{ type: "bytes32" }], [x])));
+  const planD = await buildBatchSweep({
+    client: pub, chainId, sweepImpl, found: foundD, tokens, eth: false,
+    target: { kind: "sink", batcher, sink, salts: commits, settleTokens: tokens },
+    stealthFee: { token: usdc, amountPerItem: 200_000n, recipient: sponsorAddr },
+  });
+  const mainUsdcD = await bal(mainAddr);
+  const hD = await sponsor.sendTransaction({ to: planD.to, data: planD.data, authorizationList: planD.authorizationList });
+  const rD = await pub.waitForTransactionReceipt({ hash: hD });
+  assert.equal(rD.status, "success");
+  const notesAbi = parseAbi(["function notes(bytes32,address) view returns (uint256)", "function withdraw(bytes32,address,address)"]);
+  for (let i = 0; i < 3; i++) {
+    const n = await pub.readContract({ address: pool, abi: notesAbi, functionName: "notes", args: [commits[i]!, usdc] });
+    assert.ok(n > 0n);
+  }
+  const txD = await pub.getTransaction({ hash: hD });
+  const needle = mainAddr.slice(2).toLowerCase();
+  assert.ok(!txD.input.toLowerCase().includes(needle), "main address not in calldata");
+  assert.ok(!rD.logs.some((l) => (l.data + l.topics.join("")).toLowerCase().includes(needle)), "main address not in logs");
+  assert.equal(await bal(mainAddr), mainUsdcD);
+  log(`D  ONE sponsor tx swept 3 one-time addresses into the pool under 3 separate commitments | gas ${rD.gasUsed} | main address appears in neither calldata nor logs`);
+  await pub.waitForTransactionReceipt({ hash: await sponsor.writeContract({ address: pool, abi: notesAbi, functionName: "withdraw", args: [secrets[1]!, usdc, mainAddr] }) });
+  assert.equal(await bal(mainAddr), mainUsdcD + 34n * 10n ** 6n - 200_000n);
+  log(`D  later, separate tx: one note withdrawn to main (mock pool, NOT private: a real pool proves membership in zero knowledge)`);
 
   log("E2E OK");
 }
