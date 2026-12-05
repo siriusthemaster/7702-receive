@@ -31,12 +31,29 @@ contract Kernel4337Test is Base {
         ep = new EntryPoint();
         factory = new KernelFactory(new KernelUUPS(IEntryPoint(address(ep))), new KernelImmutableECDSA(IEntryPoint(address(ep))));
         module = new PrivateReceiveModule(address(drainImpl), address(registry));
-        pm = new SweepPaymaster(IEntryPoint(address(ep)), address(module), PrivateReceiveModule.batchSweep.selector, address(usdc), 0.1e6);
+        pm = new SweepPaymaster(IEntryPoint(address(ep)), _cfg(address(0)));
         pm.deposit{value: 1 ether}();
         owner = vm.addr(ownerPk);
         pkgs.push(Install(2, address(module), abi.encode(meta, uint16(100), address(0)), ""));
         account = factory.getECDSAAddress(owner, pkgs, 0);
     }
+
+    function _cfg(address signer) internal view returns (SweepPaymaster.Config memory) {
+        return SweepPaymaster.Config({
+            module: address(module),
+            sweepSelector: PrivateReceiveModule.batchSweep.selector,
+            accountImpl: address(0),
+            feeToken: address(usdc),
+            minFee: 0.1e6,
+            feePerEth: 50e6, // 50 USDC per ETH of maxCost (test price)
+            maxCostPerOp: 0.05 ether,
+            maxTokens: 4,
+            maxStrikes: 2,
+            signer: signer
+        });
+    }
+
+    uint256 pmFeeNext = 0.5e6;
 
     function _execBatch(SweepPaymaster.Execution[] memory ex) internal pure returns (bytes memory) {
         bytes32 mode = bytes32(bytes1(0x01));
@@ -51,7 +68,8 @@ contract Kernel4337Test is Base {
         op.accountGasLimits = bytes32(uint256(1_500_000) << 128 | uint256(1_500_000));
         op.preVerificationGas = 60_000;
         op.gasFees = bytes32(uint256(1 gwei) << 128 | uint256(2 gwei));
-        op.paymasterAndData = abi.encodePacked(address(pm), uint128(200_000), uint128(50_000));
+        op.paymasterAndData =
+            abi.encodePacked(address(pm), uint128(200_000), uint128(80_000), address(usdc), pmFeeNext, uint48(0), uint48(0));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(ownerPk, ep.getUserOpHash(op));
         op.signature = abi.encodePacked(r, s, v);
     }
@@ -130,7 +148,7 @@ contract Kernel4337Test is Base {
         usdc.mint(account, 10e6);
         SweepPaymaster.Execution[] memory ex = new SweepPaymaster.Execution[](2);
         ex[0] = SweepPaymaster.Execution(address(usdc), 0, abi.encodeWithSelector(0xa9059cbb, sponsor, 10e6));
-        ex[1] = SweepPaymaster.Execution(address(usdc), 0, abi.encodeWithSelector(0xa9059cbb, address(pm), 1e6));
+        ex[1] = SweepPaymaster.Execution(address(usdc), 0, abi.encodeWithSelector(0xa9059cbb, address(pm), 0.5e6));
         PackedUserOperation memory op = _op("", _execBatch(ex));
         PackedUserOperation[] memory ops = new PackedUserOperation[](1);
         ops[0] = op;
@@ -144,12 +162,19 @@ contract Kernel4337Test is Base {
     function test_paymasterRejectsLowReimbursement() public {
         factory.deployECDSA(owner, pkgs, 0);
         StealthSweepCore.SweepItem[] memory items = new StealthSweepCore.SweepItem[](0);
+        pmFeeNext = 0.01e6;
         PackedUserOperation memory op = _op("", _sweepUserOp(items, _noPermits(), 0.01e6));
         PackedUserOperation[] memory ops = new PackedUserOperation[](1);
         ops[0] = op;
+        uint256 maxCost = (1_500_000 + 1_500_000 + 200_000 + 80_000 + 60_000) * 2 gwei;
         vm.prank(bundler, bundler);
         vm.expectRevert(
-            abi.encodeWithSelector(IEP.FailedOpWithRevert.selector, 0, "AA33 reverted", abi.encodeWithSelector(SweepPaymaster.NotASweep.selector))
+            abi.encodeWithSelector(
+                IEP.FailedOpWithRevert.selector,
+                0,
+                "AA33 reverted",
+                abi.encodeWithSelector(SweepPaymaster.FeeTooLow.selector, 0.01e6, pm.requiredFee(maxCost))
+            )
         );
         ep.handleOps(ops, payable(bundler));
     }
@@ -165,5 +190,44 @@ contract Kernel4337Test is Base {
         vm.prank(bundler, bundler);
         vm.expectRevert(abi.encodeWithSelector(IEP.FailedOp.selector, 0, "AA24 signature error"));
         ep.handleOps(ops, payable(bundler));
+    }
+
+    /// K mode cannot be paid when the sweep reverts (the sweep is what brings the fee): the paymaster books
+    /// bad debt and strikes the sender; after MAX_STRIKES it refuses the sender.
+    function test_kernelRevertedSweepIsBadDebtAndStrikes() public {
+        factory.deployECDSA(owner, pkgs, 0);
+        uint256 pk = _stealthPk(800);
+        _fundStealth(pk, 50e6, 0);
+        StealthSweepCore.SweepItem[] memory items = new StealthSweepCore.SweepItem[](1);
+        items[0] = _item(pk, makeAddr("elsewhere"), false); // signed for another destination => batchSweep reverts
+        for (uint256 k; k < 2; ++k) {
+            _handle(_op("", _sweepUserOp(items, _noPermits(), 0.5e6)));
+        }
+        assertEq(pm.strikes(account), 2);
+        (uint128 bad,) = pm.ledger();
+        (,, uint32 ops, uint32 failed) = pm.totals();
+        assertGt(bad, 0, "bad debt booked");
+        assertEq(ops, 2);
+        assertEq(failed, 2);
+        PackedUserOperation[] memory one = new PackedUserOperation[](1);
+        one[0] = _op("", _sweepUserOp(items, _noPermits(), 0.5e6));
+        vm.prank(bundler, bundler);
+        vm.expectRevert(
+            abi.encodeWithSelector(IEP.FailedOpWithRevert.selector, 0, "AA33 reverted", abi.encodeWithSelector(SweepPaymaster.TooManyStrikes.selector))
+        );
+        ep.handleOps(one, payable(bundler));
+    }
+
+    function test_kernelInBandFeeMustEqualQuotedFee() public {
+        factory.deployECDSA(owner, pkgs, 0);
+        StealthSweepCore.SweepItem[] memory items = new StealthSweepCore.SweepItem[](0);
+        pmFeeNext = 1e6; // paymasterData says 1 USDC, the in-band transfer pays 0.5
+        PackedUserOperation[] memory one = new PackedUserOperation[](1);
+        one[0] = _op("", _sweepUserOp(items, _noPermits(), 0.5e6));
+        vm.prank(bundler, bundler);
+        vm.expectRevert(
+            abi.encodeWithSelector(IEP.FailedOpWithRevert.selector, 0, "AA33 reverted", abi.encodeWithSelector(SweepPaymaster.NotASweep.selector))
+        );
+        ep.handleOps(one, payable(bundler));
     }
 }

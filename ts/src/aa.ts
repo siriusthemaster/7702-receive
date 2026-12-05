@@ -81,11 +81,13 @@ export async function buildUserOp(p: {
   callData: Hex;
   initCode?: Hex;
   paymaster: Address;
+  /** SweepPaymaster data after the static fields: feeToken | fee | validUntil | validAfter [| signature] */
+  paymasterData?: Hex;
   gas?: { verification: bigint; call: bigint; preVerification: bigint; pmVerification: bigint; pmPostOp: bigint };
   maxFeePerGas: bigint;
   maxPriorityFeePerGas: bigint;
 }): Promise<PackedUserOperation> {
-  const g = p.gas ?? { verification: 1_500_000n, call: 1_500_000n, preVerification: 60_000n, pmVerification: 200_000n, pmPostOp: 50_000n };
+  const g = p.gas ?? { verification: 1_500_000n, call: 1_500_000n, preVerification: 60_000n, pmVerification: 200_000n, pmPostOp: 80_000n };
   const nonce = (await p.client.readContract({ address: p.entryPoint, abi: entryPointAbi, functionName: "getNonce", args: [p.sender, 0n] })) as bigint;
   const op: PackedUserOperation = {
     sender: p.sender,
@@ -95,7 +97,7 @@ export async function buildUserOp(p: {
     accountGasLimits: two128(g.verification, g.call),
     preVerificationGas: g.preVerification,
     gasFees: two128(p.maxPriorityFeePerGas, p.maxFeePerGas),
-    paymasterAndData: concat([p.paymaster, pad(toHex(g.pmVerification), { size: 16 }), pad(toHex(g.pmPostOp), { size: 16 })]),
+    paymasterAndData: concat([p.paymaster, pad(toHex(g.pmVerification), { size: 16 }), pad(toHex(g.pmPostOp), { size: 16 }), p.paymasterData ?? "0x"]),
     signature: "0x",
   };
   const hash = (await p.client.readContract({ address: p.entryPoint, abi: entryPointAbi, functionName: "getUserOpHash", args: [op] })) as Hex;

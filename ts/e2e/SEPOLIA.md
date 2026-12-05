@@ -66,3 +66,18 @@ Gas on Sepolia is much higher than on anvil for account creation and state write
 - ERC-7562 trace check: public RPC has no `debug_traceTransaction`, so the offline checker was not run on this tx.
 - Privacy Pools withdrawal: needs a real ZK proof and an ASP-approved root. Only the deposit was run. Note secrets are in the secrets dir, not here.
 - `sepolia-state.json` holds public data only. Keys are in `/home/box/.secrets/sepolia-7702-keys.json` (mode 600).
+
+## Gasless exit run (`ts/e2e/exit4337.ts`): waiting for funding
+
+Second Sepolia script, for the 7702 + ERC-4337 exit (StealthSweepAccount + hardened SweepPaymaster). It deploys
+StealthSweepAccount and a signer-mode SweepPaymaster against the canonical EntryPoint v0.8, reuses TestUSD,
+PrivateReceiveModule and PrivacyPoolsSink from the table above, then runs: A scheme 3 token exit via the
+paymaster to a fresh address, B scheme 1 token exit via the paymaster, C scheme 3 ETH exit (self-paid prefund)
+into the real 0xbow ETH pool. It uses only a fresh demo key from the git-ignored `ts/e2e/.demo-keys.json`,
+with a hard budget of 0.012 ETH. The deployer `0xDAD6bDc890953058b5B58838eeE1C81ecC25Fd0e` holds 0 ETH, so the
+script stops with `NEEDS FUNDING` before sending anything. The SweepPaymaster deployed in run 1 above is the
+old, unhardened version.
+
+```
+NETWORK=sepolia CONFIRM_NETWORK=11155111 SEPOLIA_RPC_URL=... npm run e2e:exit:sepolia
+```

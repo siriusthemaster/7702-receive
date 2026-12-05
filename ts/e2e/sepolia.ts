@@ -59,7 +59,12 @@ const ZERO = "0x0000000000000000000000000000000000000000" as Address;
 
 const OUT = new URL("../../contracts/out/", import.meta.url);
 const art = (file: string, name: string) => {
-  const j = JSON.parse(readFileSync(new URL(`${file}/${name}.json`, OUT), "utf8"));
+  // forge names the artifact per compiler profile when a file is built twice (default + via-ir)
+  const base = file.split("/").pop()!;
+  const cands = [`${file}/${name}.json`, `${base}/${name}.json`, `${base}/${name}.default.json`, `${base}/${name}.ir.json`];
+  const hit = cands.find((c) => { try { readFileSync(new URL(c, OUT)); return true; } catch { return false; } });
+  if (!hit) throw new Error(`artifact not found: ${file} ${name}`);
+  const j = JSON.parse(readFileSync(new URL(hit, OUT), "utf8"));
   return { abi: j.abi, bytecode: j.bytecode.object as Hex };
 };
 

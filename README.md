@@ -11,7 +11,8 @@ This gives a smart account, or an EOA upgraded with EIP-7702, an ERC-6538 stealt
 | `contracts/src/vendor/StealthSweep7702.sol` | 7702 delegation target for one-time stealth EOAs. Vendored byte for byte from `@ephmoney/stealth-receive` 0.3.0 (branch `feat/0.3.0-sweep`, commit 2c45a3d). `scripts/check-sweep-format.sh` checks for drift. |
 | `contracts/src/PrivateReceive7702.sol` | Minimal 7702 delegate for the user's main EOA. `setup()` registers the meta-address in ERC-6538 and sets the fee policy (self-call only). Any sponsor can call `batchSweep()`. |
 | `contracts/src/PrivateReceiveModule.sol` | ERC-7579 executor module (type 2). It stores the meta-address and fee policy at install. It registers in ERC-6538 through `executeFromExecutor`, either during install or later with the permissionless `syncRegistry(account)`. `batchSweep(account, ...)` sweeps into the account. |
-| `contracts/src/aa/SweepPaymaster.sol` | Simple ERC-4337 v0.8 paymaster. It only sponsors `execute(batch)` = [`module.batchSweep(sender, ...)`, `feeToken.transfer(paymaster, >= minFee)`]. Gas is reimbursed in-band from the swept funds. |
+| `contracts/src/aa/SweepPaymaster.sol` | Hardened ERC-4337 v0.8 paymaster (see "Gasless exit" below). Sponsors only two op shapes: Kernel `execute(batch)` = [`module.batchSweep(sender, ...)`, `feeToken.transfer(paymaster, fee)`], and a 7702 stealth EOA's `StealthSweepAccount.exit`. Per-op cost cap, fee quote, token cap, optional sponsor co-signature with validity window, postOp accounting, strikes. |
+| `contracts/src/aa/StealthSweepAccount.sol` | EIP-7702 delegate that makes a one-time stealth EOA an ERC-4337 v0.8 account for one job: `exit` its funds to a signed destination or sink. Approves the paymaster fee in validation so the fee is pulled in postOp even if execution reverts. Only the EntryPoint can call `exit`. |
 | `contracts/src/sinks/IStealthSink.sol` | Pluggable sink interface: `sinkAddress(bytes params)` and `settle(bytes params, address[] tokens)`. `params` is adapter specific. |
 | `contracts/src/sinks/CloneSink.sol` | Base for clone sinks. Each payment gets an EIP-1167-style minimal proxy (solady `LibClone.cloneDeterministic` with immutable args) at a CREATE2 address derived from `params`. Anyone can `deploy(params)` it. |
 | `contracts/src/sinks/PrivacyPoolsSink.sol` | **Real adapter for 0xbow Privacy Pools.** `params = abi.encode(uint256 precommitment, address recovery)`. The clone calls the real `Entrypoint.deposit` (ETH or ERC-20) under that precommitment. |
@@ -22,8 +23,41 @@ This gives a smart account, or an EOA upgraded with EIP-7702, an ERC-6538 stealt
 | `contracts/src/StealthSweepCore.sol` | Shared batch logic, delegation check, fee cap. |
 | `ts/src/stealth.ts` | ERC-5564 scheme 1 math. |
 | `ts/src/receive.ts` | Scanner, `signSweep` (shared format), `signItems`, `buildBatchSweep` with targets `7702`, `module`, `sink` and `fresh`, plus `quoteFee` and `autoSweepOnce`. |
+| `ts/src/exit4337.ts` | Client flow for the gasless exit: scan ERC-5564 scheme 1 and ERC-8441 scheme 3 announcements (via `erc8441-ts`), derive and check the one-time key, sign the 7702 authorization, build and sign the v0.8 UserOperation (local userOpHash with the 7702 initCode override), paymaster data and sponsor co-signature, `handleOps` bundle with the authorization list. |
+| `ts/e2e/exit4337.ts` | End to end for the gasless exit, `NETWORK=anvil` (default) or `NETWORK=sepolia` (resumable, demo keys in git-ignored `ts/e2e/.demo-keys.json`). Output: `ts/e2e/exit4337_anvil_output.txt`. |
+| `contracts/test/pp/RealProof.t.sol` | No verifier stub: production Privacy Pools `WithdrawalVerifier` / `CommitmentVerifier` with real Groth16 proofs (snarkjs via the 0xbow SDK helpers, ffi). Gasless 7702 exit into the real pool, then a withdrawal to a fresh address and a ragequit to the recovery key. |
 | `ts/src/aa.ts` | v0.8 UserOperation builder for a Kernel ECDSA account, the sweep callData, and `handleOps` encoding. |
 | `ts/e2e/e2e.ts` | Full local flow, parts A to E (E = real Privacy Pools). Output is in `ts/e2e/e2e_output.txt`. |
+
+## Gasless exit: StealthSweepAccount + hardened SweepPaymaster
+
+Goal: spend what arrived at a one-time stealth address without first sending it ETH for gas, because that funding tx would link the address to whoever paid it.
+
+1. The payer pays a one-time address from an ERC-8441 scheme 3 (ML-KEM-768 + secp256k1) or ERC-5564 scheme 1 meta-address and announces it.
+2. The wallet scans with the tracking key, derives the one-time secp256k1 key (`erc8441-ts` `spendKey`, or scheme 1 math) and checks it controls the address.
+3. The one-time key signs an EIP-7702 authorization to `StealthSweepAccount` and a v0.8 UserOperation with `sender` = the stealth address, `initCode` = the `0x7702` marker and `callData` = `exit(to, tokens, sweepEth, sink, sinkParams, reserveToken, reserveFor)`.
+4. A bundler sends `handleOps` as a type-4 tx carrying that authorization. In validation the account checks its own signature and approves the paymaster for exactly the fee in `paymasterData`. The paymaster checks shape, limits and balance. In execution the account moves everything except the reserved fee to `to` (and settles the sink if any). In postOp the paymaster pulls the fee.
+5. Token-only receipts use the paymaster. ETH receipts can pay their own prefund (no paymaster), still with no outside funding.
+
+SweepPaymaster hardening:
+
+| Concern | What it does |
+| --- | --- |
+| Per-sweep limits | `maxCost <= MAX_COST_PER_OP`, `fee >= max(MIN_FEE, maxCost * FEE_PER_ETH / 1e18)`, at most `MAX_TOKENS` tokens per exit, stealth must hold `>= fee` at validation, exact `paymasterAndData` length. |
+| Replay | EntryPoint nonce plus the EIP-712 v0.8 userOpHash (chainId, EntryPoint). In signer mode the sponsor signature also covers sender, nonce, initCode, callData, all gas fields, fee, chainId, the paymaster address and a `validUntil`/`validAfter` window. Tests: reused nonce `AA25`, foreign signer `AA34`, changed callData `AA34`, expired window `AA32`. |
+| Deposit accounting | One packed slot per op: gas sponsored (the `actualGasCost` passed to postOp, which excludes postOp's own gas), fees collected, ops, failed. A second slot for bad debt and withdrawals. `withdrawFees` cannot exceed what was collected; stray transfers of the fee token are not counted. |
+| Griefing | Stealth mode is paid even when execution reverts (approval set in validation, pull in postOp). Only the EntryPoint can call `exit`, and the paymaster only sponsors senders whose code is exactly `0xef0100 || StealthSweepAccount`, so nothing in the same bundle can drain the fee reserve. Kernel mode cannot be paid on revert, so it books bad debt and strikes the sender; after `MAX_STRIKES` the sender is refused. Strikes do not stop Sybils, so public use should run in signer mode (sponsor simulates, then co-signs). |
+| ERC-7562 | The offline replay of the real `handleOps` trace (account approve in validation, paymaster code read, `balanceOf(sender)`, `strikes[sender]`) finds 0 violations. Reading `FEE_TOKEN` storage is sender-associated; a proxied token (USDC) also reads its implementation slot, which a strict bundler may refuse unless the paymaster is staked (not tested here). |
+
+Measured (anvil, this run, `ts/e2e/exit4337_anvil_output.txt` and forge):
+
+| Flow | Gas |
+| --- | --- |
+| Scheme 3 token payment, 7702 exit via paymaster to a fresh address (`handleOps` tx incl. authorization) | 223k |
+| Scheme 1 token payment, same via signer-mode paymaster | 231k |
+| Scheme 3 ETH payment, self-paid prefund, to a fresh address | 161k |
+| 7702 exit via paymaster into the real Privacy Pools USDC pool (forge) | 674k |
+| `Entrypoint.relay` withdrawal with real Groth16 verification (forge) | 571k |
 
 ## Shared Sweep format (proposal, already matched on both sides)
 
@@ -85,7 +119,7 @@ Clone code size is 137 bytes (45-byte proxy plus 92 bytes of immutable args) aga
 - **Sweep linkability.** Sweeping into the account links every one-time address to it on-chain, and batching also links them to each other. Separate sweeps still link each address to the account. The sink path removes the account from the sweep tx. The batched items are still linked to each other by sharing one tx and sponsor. Use one item per tx and random delays if that matters.
 - **The sponsor sees the addresses.** Whoever builds or relays a batch learns which one-time addresses belong together, the amounts and the destination (the account, or the sink commitments). In the 4337 path the bundler and paymaster also see the sender account. They can refuse or delay, but they cannot redirect: `to` is signed.
 - **Privacy Pools adapter limits.**
-  - The e2e and forge tests use the repo's `AcceptAllVerifier` stub (copied from privacy-pools tests), so no ZK proofs are generated or checked. Real withdrawals need the real circuits, an ASP root and a relayer.
+  - `contracts/test/pp/RealProof.t.sol` uses the production verifiers and real Groth16 proofs (withdraw to a fresh address, ragequit). The older unit tests in `PrivacyPoolsSink.t.sol` and the anvil e2e part E still use the `AcceptAllVerifier` stub. A live withdrawal on Sepolia additionally needs the 0xbow ASP to approve the deposit's label and a relayer.
   - Privacy comes from the pool's anonymity set at withdrawal time. A fresh local pool has an anonymity set of the few deposits made here. On a live pool, Privacy Pools' association set provider (ASP) can also decline to approve a deposit, in which case the note can only be ragequit to `recovery`.
   - There is a 1% vetting fee on every deposit (read from the Entrypoint at deposit time). The wallet must account for it when it computes the note value.
   - Precommitment front-running: if someone else deposits under the same precommitment, the pool rejects the second one. A griefer can learn the precommitment from the signed sweep. `settle` is wrapped in try/catch, the funds stay in the clone, and `recovery` can `refund` them (`test_griefedPrecommitmentLeavesFundsRecoverable`). The wallet then retries with a new precommitment.
@@ -104,6 +138,13 @@ Clone code size is 137 bytes (45-byte proxy plus 92 bytes of immutable args) aga
 - **Settle gas guard.** `sweepToSink` reverts with `SettleOutOfGas` if a settle failed and less than 1/8 of the gas it was given is left. This stops a bundler or estimator from settling on a gas limit where deposits fail silently. 1/8 is an empirical margin (1/63 and 1/16 were not enough for the pool's deep frames), not a proof.
 - **Fee tokens.** Fee checks use the balance change of the fee token. Tokens with hooks or rebasing are not supported.
 - **Test doubles.** The registry and announcer are local copies at the canonical addresses. `MockAccount7579` is minimal. Kernel v4 (commit c960b42) and EntryPoint v0.8.0 are the real code, vendored by `scripts/vendor.sh`.
+- **Gasless exit limits.**
+  - Public bundlers accept a 7702 sender only through their `eip7702Auth` field; this repo's bundler is local (a type-4 `handleOps`). The bundler and paymaster see the stealth address, amount and destination. They cannot change `to` (signed in the userOpHash).
+  - The fee is the paymaster's quote for `maxCost`, not the gas actually used; there is no rebate.
+  - Self-paid ETH exits leave the unused prefund in the stealth address's EntryPoint deposit (withdrawable only by another op).
+  - After the exit the address stays delegated to `StealthSweepAccount`; a leaked one-time key can still drain later deposits there.
+  - A ragequit from the Privacy Pools clone must be sent by the recovery (stealth) key, which needs gas or a future paymaster mode for it.
+  - `FEE_PER_ETH` is an immutable price, not an oracle.
 - **Not audited.** Do not use with real funds.
 
 ## Run
@@ -111,8 +152,10 @@ Clone code size is 137 bytes (45-byte proxy plus 92 bytes of immutable args) aga
 ```
 ./scripts/vendor.sh                              # clones pinned Kernel v4, EntryPoint v0.8.0, solady, OZ into contracts/lib
 ./scripts/vendor-pp.sh                           # copies Privacy Pools deps from /workspace/vit/privacy-pools (read only)
-cd contracts && forge build && forge test        # 47 tests (Kernel + EntryPoint compiled with via-ir)
-cd ../ts && npm install && npm test              # 14 tests: SDK digest cross-check + ERC-7562 checker
+cd contracts && forge build && forge test        # 71 tests (Kernel + EntryPoint via-ir; RealProof uses ffi + the local privacy-pools helpers)
+cd ../ts && npm install && npm test              # 18 tests: SDK digest cross-check, ERC-7562 checker, scheme 1/3 exit client
+npm run e2e:exit                                 # gasless 7702 + 4337 exit on anvil (scheme 3 and 1, paymaster and self-paid)
+NETWORK=sepolia CONFIRM_NETWORK=11155111 SEPOLIA_RPC_URL=... npm run e2e:exit:sepolia   # needs the demo deployer funded
 npm run e2e                                      # needs anvil on PATH, spawns its own on a random port
 ../scripts/check-sweep-format.sh                 # vendored StealthSweep7702 == SDK 0.3.0
 ```

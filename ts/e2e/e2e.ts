@@ -43,7 +43,12 @@ import {
 
 const OUT = new URL("../../contracts/out/", import.meta.url);
 const art = (file: string, name: string) => {
-  const j = JSON.parse(readFileSync(new URL(`${file}/${name}.json`, OUT), "utf8"));
+  // forge names the artifact per compiler profile when a file is built twice (default + via-ir)
+  const base = file.split("/").pop()!;
+  const cands = [`${file}/${name}.json`, `${base}/${name}.json`, `${base}/${name}.default.json`, `${base}/${name}.ir.json`];
+  const hit = cands.find((c) => { try { readFileSync(new URL(c, OUT)); return true; } catch { return false; } });
+  if (!hit) throw new Error(`artifact not found: ${file} ${name}`);
+  const j = JSON.parse(readFileSync(new URL(hit, OUT), "utf8"));
   return { abi: j.abi, bytecode: j.bytecode.object as Hex, deployed: j.deployedBytecode.object as Hex };
 };
 
@@ -263,7 +268,11 @@ async function main() {
   const factory = await deploy(art("KernelFactory.sol", "KernelFactory"), [uups, kEcdsa]);
   const batchSweepSel = "0x" + (await import("viem")).toFunctionSelector(moduleAbi[0] as never).slice(2);
   const pmArt = art("SweepPaymaster.sol", "SweepPaymaster");
-  const pm = await deploy(pmArt, [ep, module, batchSweepSel, usdc, 100_000n]);
+  const ZERO_ = "0x0000000000000000000000000000000000000000" as Address;
+  const pm = await deploy(pmArt, [ep, {
+    module, sweepSelector: batchSweepSel, accountImpl: ZERO_, feeToken: usdc, minFee: 100_000n,
+    feePerEth: 30n * 10n ** 6n, maxCostPerOp: parseEther("0.05"), maxTokens: 4n, maxStrikes: 3n, signer: ZERO_,
+  }]);
   await pub.waitForTransactionReceipt({ hash: await sponsor.writeContract({ address: pm, abi: pmArt.abi, functionName: "deposit", value: parseEther("1") }) });
 
   const ownerCKey = generatePrivateKey();
@@ -310,7 +319,9 @@ async function main() {
   const initCode = (await import("viem")).concat([factory, encodeFunctionDataLocal(factoryAbi, "deployECDSA", [ownerC, pkgs, 0n])]);
   const callData = sweepCallData({ account: kernelAcct, module, items: itemsC, permits: [permitItem], paymaster: pm, feeToken: usdc, paymasterFee: pmFee });
   const base = latest.baseFeePerGas ?? 1_000_000_000n;
-  const op = await buildUserOp({ client: pub, entryPoint: ep, sender: kernelAcct, ownerKey: ownerCKey, callData, initCode, paymaster: pm, maxFeePerGas: base * 2n + 1_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n });
+  const { concat: cc, pad: pd, toHex: th } = await import("viem");
+  const paymasterData = cc([usdc, pd(th(pmFee), { size: 32 }), pd("0x00", { size: 6 }), pd("0x00", { size: 6 })]);
+  const op = await buildUserOp({ client: pub, entryPoint: ep, sender: kernelAcct, ownerKey: ownerCKey, callData, initCode, paymaster: pm, paymasterData, maxFeePerGas: base * 2n + 1_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n });
   const dep0 = (await pub.readContract({ address: ep, abi: entryPointAbi, functionName: "balanceOf", args: [pm] })) as bigint;
   // Local bundler: handleOps in a type-4 tx that also carries the one-time 7702 authorizations.
   const hC = await sponsor.sendTransaction({ to: ep, data: handleOpsData([op], sponsorAddr), authorizationList: authsC, gas: 3_000_000n });
@@ -403,7 +414,12 @@ async function main() {
     PoseidonT4: await deploy(art("PoseidonT4.sol", "PoseidonT4")),
   };
   const linked = (file: string, name: string) => {
-    const j = JSON.parse(readFileSync(new URL(`${file}/${name}.json`, OUT), "utf8"));
+    // forge names the artifact per compiler profile when a file is built twice (default + via-ir)
+  const base = file.split("/").pop()!;
+  const cands = [`${file}/${name}.json`, `${base}/${name}.json`, `${base}/${name}.default.json`, `${base}/${name}.ir.json`];
+  const hit = cands.find((c) => { try { readFileSync(new URL(c, OUT)); return true; } catch { return false; } });
+  if (!hit) throw new Error(`artifact not found: ${file} ${name}`);
+  const j = JSON.parse(readFileSync(new URL(hit, OUT), "utf8"));
     let code = (j.bytecode.object as string).slice(2);
     for (const libs of Object.values(j.bytecode.linkReferences as Record<string, Record<string, { start: number; length: number }[]>>))
       for (const [lib, refs] of Object.entries(libs))

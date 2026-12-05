@@ -6,3 +6,6 @@ contracts/lib/solady/
 contracts/lib/openzeppelin-contracts/
 contracts/lib/account-abstraction/
 contracts/lib/pp-deps/
+
+# demo keys for the Sepolia exit run (never commit)
+ts/e2e/.demo-*

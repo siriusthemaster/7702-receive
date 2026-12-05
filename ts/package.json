@@ -9,7 +9,9 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "tsx --test test/*.test.ts",
     "e2e": "tsx e2e/e2e.ts",
-    "e2e:sepolia": "tsx e2e/sepolia.ts"
+    "e2e:sepolia": "tsx e2e/sepolia.ts",
+    "e2e:exit": "NETWORK=anvil tsx e2e/exit4337.ts",
+    "e2e:exit:sepolia": "NETWORK=sepolia tsx e2e/exit4337.ts"
   },
   "license": "MIT",
   "type": "module",

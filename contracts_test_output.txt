@@ -1,14 +1,65 @@
-[PASS] test_cloneIsTinyAndAddressIsDeterministic() (gas: 640806)
-[PASS] test_depositedNoteWithdrawsThroughEntrypointRelay() (gas: 1152433)
-[PASS] test_ethIntoRealEthPool() (gas: 566532)
-[PASS] test_flushOnlyBySink() (gas: 658632)
-[PASS] test_griefedPrecommitmentLeavesFundsRecoverable() (gas: 1025949)
-[PASS] test_ragequitOnlyByRecoveryAndPaysRecovery() (gas: 2629406)
-[PASS] test_threePaymentsIntoRealUsdcPool() (gas: 1747128)
-Suite result: ok. 7 passed; 0 failed; 0 skipped; finished in 40.74ms (15.06ms CPU time)
-
+No files changed, compilation skipped
+Ran 9 tests for test/PrivateReceiveModule.t.sol:PrivateReceiveModuleTest
+[PASS] test_doubleInstallReverts() (gas: 46389)
+[PASS] test_drainSignedForOtherAccountCannotLandHere() (gas: 1013625)
+[PASS] test_feeCapEnforcedForModule() (gas: 228235)
+[PASS] test_installRegistersMetaForAccount() (gas: 60352)
+[PASS] test_installWithLittleGasStillStoresPolicyAndSyncFinishes() (gas: 1187436)
+[PASS] test_notInstalledReverts() (gas: 35698)
+[PASS] test_permitOnlyFromAccount() (gas: 259497)
+[PASS] test_sponsorBatchSweepIntoSmartAccount() (gas: 707737)
+[PASS] test_uninstallStopsSweeps() (gas: 102813)
+Suite result: ok. 9 passed; 0 failed; 0 skipped; finished in 13.39ms (5.71ms CPU time)
+Ran 20 tests for test/aa/StealthAccount4337.t.sol:StealthAccount4337Test
+[PASS] test_accountRejectsCallsNotFromEntryPoint() (gas: 116189)
+[PASS] test_badPaymasterDataLength() (gas: 253675)
+[PASS] test_badStealthSignatureRejected() (gas: 236547)
+[PASS] test_ethOnlyStealthPaysItsOwnGasNoPaymaster() (gas: 232596)
+[PASS] test_feePulledEvenWhenExecutionReverts() (gas: 506979)
+[PASS] test_rejectsCostAbovePerOpCap() (gas: 246724)
+[PASS] test_rejectsFeeBelowQuote() (gas: 254578)
+[PASS] test_rejectsSenderNotDelegatedToStealthAccount() (gas: 336962)
+[PASS] test_rejectsTooManyTokens() (gas: 249757)
+[PASS] test_rejectsWhenReserveNotForThisPaymaster() (gas: 217978)
+[PASS] test_rejectsWhenStealthCannotCoverFee() (gas: 249007)
+[PASS] test_rejectsWrongFeeToken() (gas: 214066)
+[PASS] test_replayOfSameOpRejected() (gas: 414190)
+[PASS] test_signerModeAcceptsSponsorSignature() (gas: 2640336)
+[PASS] test_signerModeRejectsExpiredWindow() (gas: 2553053)
+[PASS] test_signerModeRejectsForeignSignature() (gas: 2533105)
+[PASS] test_signerSignatureDoesNotCoverAnotherOp() (gas: 2551727)
+[PASS] test_strikesStopARepeatOffender() (gas: 871361)
+[PASS] test_tokenOnlyStealthExitsViaPaymaster() (gas: 407036)
+Logs:
+  handleOps gas, 1 token-only stealth exit via paymaster: 231574
+  deposit drop (wei) per sweep at 1 gwei effective: 271902000000000
+[PASS] test_withdrawFeesBoundedByCollected() (gas: 521949)
+Suite result: ok. 20 passed; 0 failed; 0 skipped; finished in 21.04ms (30.74ms CPU time)
+Ran 8 tests for test/Sink.t.sol:SinkTest
+[PASS] test_batcherRefusesImplicitFeeRecipient() (gas: 144944)
+[PASS] test_ethIntoPool() (gas: 304542)
+[PASS] test_forwarderOnlyDepositsToItsCommitment() (gas: 277270)
+[PASS] test_gasCloneVsNaive() (gas: 3512988)
+Logs:
+  sweepToSink 3 items, naive forwarders: 1691682
+  sweepToSink 3 items, clone forwarders : 649830
+[PASS] test_sinkMismatchReverts() (gas: 153146)
+[PASS] test_sponsorCannotSwapCommitment() (gas: 228006)
+[PASS] test_sweepIntoPoolOneCommitmentPerPayment() (gas: 1033880)
+[PASS] test_sweepManyToFreshAddresses() (gas: 373730)
+Suite result: ok. 8 passed; 0 failed; 0 skipped; finished in 58.65ms (11.15ms CPU time)
+Ran 8 tests for test/aa/Kernel4337.t.sol:Kernel4337Test
+[PASS] test_badOwnerSignatureRejected() (gas: 493291)
+[PASS] test_counterfactualKernelSweepsViaPaymaster() (gas: 1150534)
+[PASS] test_kernelInBandFeeMustEqualQuotedFee() (gas: 485762)
+[PASS] test_kernelRevertedSweepIsBadDebtAndStrikes() (gas: 1027285)
+[PASS] test_paymasterRejectsLowReimbursement() (gas: 488515)
+[PASS] test_paymasterRejectsNonSweep() (gas: 549046)
+[PASS] test_sponsorPathIntoKernelWithAccountFee() (gas: 741926)
+[PASS] test_syncRegistryAfterKernelInstall() (gas: 520602)
+Suite result: ok. 8 passed; 0 failed; 0 skipped; finished in 58.69ms (9.71ms CPU time)
 Ran 17 tests for test/PrivateReceive7702.t.sol:PrivateReceive7702Test
-[PASS] testFuzz_feeCap(uint96,uint16,uint96) (runs: 256, μ: 272689, ~: 258257)
+[PASS] testFuzz_feeCap(uint96,uint16,uint96) (runs: 256, μ: 270819, ~: 258179)
 [PASS] test_batchSweepThreeStealthsOneTx() (gas: 614254)
 [PASS] test_expiredReverts() (gas: 152663)
 [PASS] test_feeAboveCapReverts() (gas: 225952)
@@ -25,6 +76,21 @@ Ran 17 tests for test/PrivateReceive7702.t.sol:PrivateReceive7702Test
 [PASS] test_sponsorCannotRedirect() (gas: 146533)
 [PASS] test_stealthFeeNeedsExplicitRecipient() (gas: 322192)
 [PASS] test_wrongDestinationRefusedByAccount() (gas: 149317)
-Suite result: ok. 17 passed; 0 failed; 0 skipped; finished in 40.78ms (48.17ms CPU time)
-
-Ran 5 test suites in 41.37ms (133.85ms CPU time): 47 tests passed, 0 failed, 0 skipped (47 total tests)
+Suite result: ok. 17 passed; 0 failed; 0 skipped; finished in 62.72ms (64.08ms CPU time)
+Ran 7 tests for test/pp/PrivacyPoolsSink.t.sol:PrivacyPoolsSinkTest
+[PASS] test_cloneIsTinyAndAddressIsDeterministic() (gas: 640806)
+[PASS] test_depositedNoteWithdrawsThroughEntrypointRelay() (gas: 1152433)
+[PASS] test_ethIntoRealEthPool() (gas: 566532)
+[PASS] test_flushOnlyBySink() (gas: 658632)
+[PASS] test_griefedPrecommitmentLeavesFundsRecoverable() (gas: 1025949)
+[PASS] test_ragequitOnlyByRecoveryAndPaysRecovery() (gas: 2629406)
+[PASS] test_threePaymentsIntoRealUsdcPool() (gas: 1747128)
+Suite result: ok. 7 passed; 0 failed; 0 skipped; finished in 1.62s (19.24ms CPU time)
+Ran 2 tests for test/pp/RealProof.t.sol:RealProofTest
+[PASS] test_realProof_gaslessExitIntoPoolThenWithdrawToFreshAddress() (gas: 5288341)
+Logs:
+  handleOps gas: 7702 stealth exit via paymaster into real USDC pool: 673930
+  Entrypoint.relay gas with real Groth16 verification: 571055
+[PASS] test_realProof_ragequitBackToRecoveryKey() (gas: 1598567)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 4.25s (5.84s CPU time)
+Ran 7 test suites in 4.25s (6.08s CPU time): 71 tests passed, 0 failed, 0 skipped (71 total tests)
