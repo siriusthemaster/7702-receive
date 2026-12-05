@@ -1,0 +1,116 @@
+{
+ "txs": [
+  {
+   "label": "paymaster addStake(86400) 1 ETH",
+   "hash": "0xd788f9180071d973c1c3ac919e05fcc3a08fb7a1fa07c75f22f34c2122de648d",
+   "status": "success",
+   "gasUsed": "151675"
+  },
+  {
+   "label": "paymaster deposit top-up 0.04983794527665306 ETH (target 0.05)",
+   "hash": "0x80a6209904c46c8c42e5be8180539d12494d83b31aaf8b5ff59e3841a4a356e6",
+   "status": "success",
+   "gasUsed": "48623"
+  },
+  {
+   "label": "A2: mint 100 tUSD to one-time address",
+   "hash": "0x7037311fdaea20f343510bf8cb341931b2ebcc6a084ef330e6508dabf818412a",
+   "status": "success",
+   "gasUsed": "140351"
+  },
+  {
+   "label": "A2: ERC-5564 announce, schemeId 3",
+   "hash": "0xfb49b4e526ca438970aa7217c372122b83bc71285820bfe51cd7c2db12707c6d",
+   "status": "success",
+   "gasUsed": "105368"
+  }
+ ],
+ "done": {
+  "staked": true,
+  "depositTopUp": true,
+  "getDepositInfo": {
+   "deposit": "50000000000000000",
+   "staked": true,
+   "stake": "1000000000000000000",
+   "unstakeDelaySec": 86400,
+   "withdrawTime": 0
+  },
+  "pay-A2": {
+   "stealth": "0x8d88f0a85e5b56b19113F4ADE136a2D8812cCa42",
+   "block": "12277943",
+   "announceTx": "0xfb49b4e526ca438970aa7217c372122b83bc71285820bfe51cd7c2db12707c6d"
+  },
+  "destA2": "0xc4afA9763B61105D5d2e1b9De8B63a2d68a7e20B",
+  "totals": {
+   "start": "1688701921850275139",
+   "end": "638863529372772697",
+   "spent": "1049838392477502442",
+   "spentEth": "1.049838392477502442",
+   "getDepositInfo": {
+    "deposit": "49964316950949750",
+    "staked": true,
+    "stake": "1000000000000000000",
+    "unstakeDelaySec": 86400,
+    "withdrawTime": 0
+   }
+  },
+  "exit-A2": {
+   "bundler": "Candide public",
+   "userOpHash": "0xfe354333318c90853a40137237188c5054fa03aa34fe7e779180a3fbd85c0cea",
+   "tx": "0x033c3e0eecc58e2263bd7332557d89d1143750864b94269f46cfb362b3a86032",
+   "status": "success",
+   "dest": "0xc4afA9763B61105D5d2e1b9De8B63a2d68a7e20B",
+   "destTusd": "99445000",
+   "fee": "555000"
+  }
+ },
+ "bundlers": {
+  "Pimlico public": {
+   "url": "https://public.pimlico.io/v2/11155111/rpc",
+   "supportedEntryPoints": [
+    "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789",
+    "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
+    "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108",
+    "0x433709009B8330FDa32311DF1C2AFA402eD8D009"
+   ],
+   "supportsEntryPointV08": true,
+   "estimate": {
+    "message": "Internal error from bundler (trace id: 2969b4956c4f2296ee28a6f4be78f078)",
+    "code": -32603
+   },
+   "send": {
+    "message": "UserOperation reverted with reason: AA34 signature error",
+    "code": -32507
+   }
+  },
+  "Candide public": {
+   "url": "https://api.candide.dev/public/v3/11155111",
+   "supportedEntryPoints": [
+    "0x433709009B8330FDa32311DF1C2AFA402eD8D009",
+    "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108",
+    "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
+    "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789"
+   ],
+   "supportsEntryPointV08": true,
+   "estimate": {
+    "callGasLimit": "0xc3500",
+    "preVerificationGas": "0x493e0",
+    "verificationGasLimit": "0x61a80"
+   },
+   "send": "0xfe354333318c90853a40137237188c5054fa03aa34fe7e779180a3fbd85c0cea",
+   "userOpHash": "0xfe354333318c90853a40137237188c5054fa03aa34fe7e779180a3fbd85c0cea",
+   "receipt": {
+    "txHash": "0x033c3e0eecc58e2263bd7332557d89d1143750864b94269f46cfb362b3a86032",
+    "success": true
+   }
+  },
+  "Etherspot testnet v2": {
+   "url": "https://testnet-rpc.etherspot.io/v2/11155111",
+   "probe": {
+    "message": "Api key not found, visit https://etherspot.fyi for more information"
+   },
+   "note": "needs API key; not used for send"
+  }
+ },
+ "startBalance": "1688701921850275139"
+}

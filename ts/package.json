@@ -15,7 +15,8 @@
     "erc7562:replay": "tsx e2e/erc7562/replay-geth.ts",
     "erc7562:local": "tsx e2e/erc7562/local-fixed.ts",
     "pp:withdraw": "tsx e2e/pp-withdraw.ts",
-    "e2e:redeploy:sepolia": "CONFIRM_NETWORK=11155111 tsx e2e/redeploy-sepolia.ts"
+    "e2e:redeploy:sepolia": "CONFIRM_NETWORK=11155111 tsx e2e/redeploy-sepolia.ts",
+    "e2e:stake-bundle:sepolia": "CONFIRM_NETWORK=11155111 tsx e2e/stake-bundle-sepolia.ts"
   },
   "license": "MIT",
   "type": "module",

@@ -224,20 +224,18 @@ Sirius chose to redeploy the 44b1af7 contracts on Sepolia **without** a 1 ETH pa
 (`CONFIRM_NETWORK=11155111 npm run e2e:redeploy:sepolia`). Public run record:
 `ts/e2e/redeploy-sepolia-state.json`.
 
-**The paymaster is unstaked.** Public ERC-4337 bundlers that enforce ERC-7562 will reject sponsored
-ops (EREP-050: unstaked paymaster returned a context; STO-010 on `strikes[sender]` and
-`balanceOf(sender)`). Self-paid ops have no paymaster and are accepted (op C already was, and C'
-below is). Sponsored A' was therefore submitted by calling `EntryPoint.handleOps` directly from the
-demo deployer, as a type-4 tx carrying the EIP-7702 authorization. To have public bundlers accept
-sponsored ops, stake 1 ETH for 1 day (`addStake(86400)`) — the eth-infinitism reference bundler's
-default minimum. That still needs about 0.958 ETH more on the deployer.
+**The paymaster was unstaked at this redeploy** (the demo deployer had 0.049 ETH). Public ERC-4337
+bundlers that enforce ERC-7562 would have rejected sponsored ops (EREP-050 / STO-010). Self-paid ops
+have no paymaster and were accepted (C and C'). Sponsored A' in this redeploy was therefore submitted
+by calling `EntryPoint.handleOps` directly from the demo deployer. Later the same day the deployer
+was funded and the paymaster was staked; see the next section.
 
 ### New addresses (EntryPoint v0.8 unchanged)
 
 | Contract | Address |
 | --- | --- |
 | StealthSweepAccount | [0xF4E801C29453f3a5511562Efa0Cc0b8a572d7391](https://sepolia.etherscan.io/address/0xF4E801C29453f3a5511562Efa0Cc0b8a572d7391) |
-| SweepPaymaster (signer mode, **unstaked**) | [0xfaFA252eE2829A9d61100d9252706EB75f23bF14](https://sepolia.etherscan.io/address/0xfaFA252eE2829A9d61100d9252706EB75f23bF14) |
+| SweepPaymaster (signer mode; **staked later the same day**, see below) | [0xfaFA252eE2829A9d61100d9252706EB75f23bF14](https://sepolia.etherscan.io/address/0xfaFA252eE2829A9d61100d9252706EB75f23bF14) |
 | TestUSD (reused) | [0x8091feebc7bde64d7328ec2df3271401cb9ea9ae](https://sepolia.etherscan.io/address/0x8091feebc7bde64d7328ec2df3271401cb9ea9ae) |
 | Paymaster signer | [0xC9cf412925e0D0064912BF1715160432975Da9cD](https://sepolia.etherscan.io/address/0xC9cf412925e0D0064912BF1715160432975Da9cD) |
 
@@ -266,5 +264,62 @@ Both UserOperation events have `success = true`. Independently re-checked: every
 
 Demo deployer started this run at 0.049202176130563597 ETH and ended at 0.048701921850275139 ETH.
 Balance drop: **0.000500254280288458 ETH**. Of that, 0.000162054723346940 ETH is still the paymaster's
-EntryPoint deposit (unstaked, withdrawable by the owner), and 0.0002 ETH sits at dest C'. Gas was cheap
+EntryPoint deposit (later topped up and used after staking; see below), and 0.0002 ETH sits at dest C'. Gas was cheap
 (~0.001 gwei); the rest is leftover C' prefund credited to that stealth's EntryPoint deposit.
+
+## Paymaster stake and public-bundler sponsored op (5 Dec 2026)
+
+After the demo deployer was funded to 1.688701921850275139 ETH, the same key staked the
+redesigned SweepPaymaster in EntryPoint v0.8 and a sponsored A'-style op was sent through a
+**public** bundler (not direct `handleOps`). Script: `ts/e2e/stake-bundle-sepolia.ts`
+(`CONFIRM_NETWORK=11155111 npm run e2e:stake-bundle:sepolia`). Public record:
+`ts/e2e/stake-bundle-sepolia-state.json`. Contracts were not changed.
+
+### Stake and deposit
+
+Via the paymaster's own `addStake` / `deposit` (BasePaymaster, `onlyOwner` = the demo deployer).
+
+| Step | Tx | Block | Gas | Status |
+| --- | --- | --- | --- | --- |
+| `addStake(86400)` with 1 ETH | [0xd788f9180071d973c1c3ac919e05fcc3a08fb7a1fa07c75f22f34c2122de648d](https://sepolia.etherscan.io/tx/0xd788f9180071d973c1c3ac919e05fcc3a08fb7a1fa07c75f22f34c2122de648d) | 12277940 | 151,675 | 1 |
+| Deposit top-up 0.04983794527665306 ETH (to 0.05 total) | [0x80a6209904c46c8c42e5be8180539d12494d83b31aaf8b5ff59e3841a4a356e6](https://sepolia.etherscan.io/tx/0x80a6209904c46c8c42e5be8180539d12494d83b31aaf8b5ff59e3841a4a356e6) | 12277941 | 48,623 | 1 |
+
+`EntryPoint.getDepositInfo(0xfaFA252eE2829A9d61100d9252706EB75f23bF14)` after the stake+deposit, before the sponsored op:
+
+- `deposit` = 0.05 ETH
+- `staked` = true
+- `stake` = 1e18 (1 ETH)
+- `unstakeDelaySec` = 86400
+- `withdrawTime` = 0
+
+After the sponsored op (paymaster paid the bundler): `deposit` = 0.049964316950949750 ETH, stake and delay unchanged, still `staked=true`.
+
+ERC-7562: no contract changes. Returning a context and reading `strikes[sender]` / `balanceOf(sender)` is allowed for a staked paymaster (EREP-050 / STO-010). This was already shown with the reference bundler in safe mode in `ts/e2e/erc7562/local-fixed.ts` (A', B', C' accepted, 0 violations). A public bundler then confirmed it on live Sepolia: Candide's `eth_estimateUserOperationGas` succeeded, and it included the op.
+
+### Bundlers tried
+
+| Bundler | Endpoint | Result |
+| --- | --- | --- |
+| Pimlico public (no API key) | `https://public.pimlico.io/v2/11155111/rpc` | Lists EntryPoint v0.8. `eth_estimateUserOperationGas` returned an internal error (trace ids `ba24a843…`, `2969b495…`). `eth_sendUserOperation` returned `AA34 signature error` (-32507). The same signed-op shape was later accepted by Candide, so this looks like a Pimlico-public issue with this EIP-7702 UserOp, not a stake or ERC-7562 failure. |
+| **Candide public (no API key)** | `https://api.candide.dev/public/v3/11155111` | Lists EntryPoint v0.8. Estimate succeeded. First send asked for a higher `preVerificationGas` (min `0x3b7cc`); the rebuilt op was accepted and included. |
+| Etherspot testnet v2 | `https://testnet-rpc.etherspot.io/v2/11155111` | Rejects without an API key (`Api key not found`). Not used for send. |
+
+The local eth-infinitism reference bundler in safe mode was not required: a keyless public bundler already included the op. (That local bundler also has a known type-4 submission bug on chain 11155111.)
+
+### Sponsored op A2 (scheme 3 token sweep, signer-mode paymaster)
+
+Mint and announce were still sent by the demo deployer; inclusion of the UserOp was not.
+
+| Step | Tx | Block | Gas | Status |
+| --- | --- | --- | --- | --- |
+| Mint 100 tUSD to stealth [0x8d88f0a8…2cCa42](https://sepolia.etherscan.io/address/0x8d88f0a85e5b56b19113F4ADE136a2D8812cCa42) | [0x7037311fdaea20f343510bf8cb341931b2ebcc6a084ef330e6508dabf818412a](https://sepolia.etherscan.io/tx/0x7037311fdaea20f343510bf8cb341931b2ebcc6a084ef330e6508dabf818412a) | 12277942 | 140,351 | 1 |
+| ERC-5564 announce, scheme 3 | [0xfb49b4e526ca438970aa7217c372122b83bc71285820bfe51cd7c2db12707c6d](https://sepolia.etherscan.io/tx/0xfb49b4e526ca438970aa7217c372122b83bc71285820bfe51cd7c2db12707c6d) | 12277943 | 105,368 | 1 |
+| **handleOps via Candide public bundler** [0x3cfDc212…6a7a89](https://sepolia.etherscan.io/address/0x3cfDc212769c890907bcE93D3d8C2c53dE6a7a89) (not the demo deployer) | [0x033c3e0eecc58e2263bd7332557d89d1143750864b94269f46cfb362b3a86032](https://sepolia.etherscan.io/tx/0x033c3e0eecc58e2263bd7332557d89d1143750864b94269f46cfb362b3a86032) | 12277947 | 602,038 | 1 |
+
+- userOpHash: `0xfe354333318c90853a40137237188c5054fa03aa34fe7e779180a3fbd85c0cea`
+- Candide `UserOperationEvent.success = true`; on-chain receipt status 1; `to` is EntryPoint v0.8.
+- Fresh dest [0xc4afA9763B61105D5d2e1b9De8B63a2d68a7e20B](https://sepolia.etherscan.io/address/0xc4afA9763B61105D5d2e1b9De8B63a2d68a7e20B) holds 99.445 tUSD (0.555 tUSD paymaster fee). The fee is a little higher than the earlier direct-`handleOps` A' because the bundler required more `preVerificationGas`.
+
+### Cost
+
+Deployer 1.688701921850275139 → 0.638863529372772697 ETH. Drop: **1.049838392477502442 ETH**, of which 1 ETH is the paymaster stake (locked 1 day, withdrawable after `unlockStake` + the delay) and ~0.05 ETH is the still-available EntryPoint deposit (0.049964316950949750 ETH after the op). The bundled UserOp was paid from that deposit, not by the deployer. Mainnet and Base balances of the deployer stayed 0.
