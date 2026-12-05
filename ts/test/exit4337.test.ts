@@ -53,7 +53,7 @@ test("paymasterAndData layout matches SweepPaymaster (52 + 64 [+ 65])", () => {
 test("v0.8 userOpHash: 7702 senders hash keccak(delegate) instead of the initCode", () => {
   const op = {
     sender: "0x0000000000000000000000000000000000000001" as Address, nonce: 0n, initCode: INITCODE_7702,
-    callData: exitCallData({ to: caller, tokens: [], sweepEth: true, sink: caller, sinkParams: "0x", reserveToken: caller, reserveFor: caller }),
+    callData: exitCallData({ to: caller, tokens: [], sweepEth: true, sink: caller, sinkParams: "0x", reserveToken: caller, reserveFor: caller, reserveAmount: 0n }),
     accountGasLimits: pad("0x01", { size: 32 }), preVerificationGas: 1n, gasFees: pad("0x02", { size: 32 }), paymasterAndData: "0x" as Hex, signature: "0x" as Hex,
   };
   const ep = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" as Address;

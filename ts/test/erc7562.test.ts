@@ -41,3 +41,24 @@ test("CREATE in validation and value calls are flagged", () => {
   c.stack![c.stack!.length - 3] = "0x1"; // value
   assert.ok(run([callTo(1, PM), c]).violations.some((v) => v.rule === "OP-061"));
 });
+
+// token storage written from the account frame: balances[sender] (keccak(sender . slot)) is associated,
+// allowance[sender][spender] (keccak(spender . keccak(sender . slot))) is not (ERC-7562 / eth-infinitism)
+const TOKEN = "0x00000000000000000000000000000000000000c4" as Address;
+const word = (x: string | bigint) => (typeof x === "bigint" ? x.toString(16) : x.replace(/^0x/, "")).padStart(64, "0");
+const sha3 = (depth: number, words: string[], hash: string): StructLog[] => [
+  { pc: 3, op: "KECCAK256", depth, stack: [w(BigInt(words.length * 32)), "0x0"], memory: words },
+  { pc: 4, op: "POP", depth, stack: [hash], memory: [] },
+];
+test("account writing balances[sender] in a token is fine", () => {
+  const slot = keccak256(`0x${word(SENDER)}${word(0n)}`);
+  const r = run([callTo(1, SENDER), callTo(2, TOKEN), ...sha3(3, [word(SENDER), word(0n)], slot), op(3, "SSTORE", ["0x1", slot])]);
+  assert.deepEqual(r.violations, []);
+});
+test("account writing allowance[sender][paymaster] in validation is flagged (nested mapping)", () => {
+  const inner = keccak256(`0x${word(SENDER)}${word(1n)}`);
+  const outer = keccak256(`0x${word(PM)}${word(inner)}`);
+  const r = run([callTo(1, SENDER), callTo(2, TOKEN), ...sha3(3, [word(SENDER), word(1n)], inner), ...sha3(3, [word(PM), word(inner)], outer), op(3, "SSTORE", ["0x1", outer])]);
+  assert.equal(r.violations[0]?.rule, "STO-021");
+  assert.equal(r.violations[0]?.entity, "account");
+});

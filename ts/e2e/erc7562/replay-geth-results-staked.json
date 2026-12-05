@@ -1,0 +1,58 @@
+[
+  {
+    "label": "A",
+    "tx": "0xf0f6d3df4fa49f9209bd2baefe04dd50ae5ef6d11df0b9885e7163fad60df606",
+    "block": 12277554,
+    "forkBlock": 12277553,
+    "forkTime": 1796496048,
+    "sender": "0x0EA793af063c9DE84E81C9cb7507EA22877EB607",
+    "paymaster": "0x6bc0c098a27563c550c3fcfb47a8f38041a92b97",
+    "eip7702Auth": false,
+    "paymasterStakedInReplay": true,
+    "senderCodeBefore": "0xef01001c31b8d76114f196be3c1cb76ebdbcc1cb9f701d",
+    "allocAccounts": 9,
+    "gethChainId": 11155111,
+    "gethLatest": "0x6b145ab0",
+    "send": {
+      "error": {
+        "message": "account has forbidden write to 0x8091feebc7bde64d7328ec2df3271401cb9ea9ae slot 0x90dc89ac79f3187817161cdfa28d46c83d2dd0a519610796f2f5a8a89a9c83fc",
+        "code": -32502
+      }
+    },
+    "violations": [
+      {
+        "rule": "STO-010",
+        "entity": "account",
+        "description": "account has forbidden write to 0x8091feebc7bde64d7328ec2df3271401cb9ea9ae slot 0x90dc89ac79f3187817161cdfa28d46c83d2dd0a519610796f2f5a8a89a9c83fc"
+      }
+    ]
+  },
+  {
+    "label": "B",
+    "tx": "0xd157e5854a131e5eb5fde5720d15e305569dc24bec316c8676d4d64574ca5c75",
+    "block": 12277555,
+    "forkBlock": 12277554,
+    "forkTime": 1796496060,
+    "sender": "0xBa575f9d7D13985619378c30ad49E59d4E4D7E8c",
+    "paymaster": "0x6bc0c098a27563c550c3fcfb47a8f38041a92b97",
+    "eip7702Auth": true,
+    "paymasterStakedInReplay": true,
+    "senderCodeBefore": "0x",
+    "allocAccounts": 9,
+    "gethChainId": 11155111,
+    "gethLatest": "0x6b145abc",
+    "send": {
+      "error": {
+        "message": "account has forbidden write to 0x8091feebc7bde64d7328ec2df3271401cb9ea9ae slot 0x17c3abf8db9bbb3ebb3ca2ae8c31c480f8cd97ddf1f008d74264e0c598b6a021",
+        "code": -32502
+      }
+    },
+    "violations": [
+      {
+        "rule": "STO-010",
+        "entity": "account",
+        "description": "account has forbidden write to 0x8091feebc7bde64d7328ec2df3271401cb9ea9ae slot 0x17c3abf8db9bbb3ebb3ca2ae8c31c480f8cd97ddf1f008d74264e0c598b6a021"
+      }
+    ]
+  }
+]

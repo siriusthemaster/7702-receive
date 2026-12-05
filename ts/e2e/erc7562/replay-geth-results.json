@@ -1,0 +1,132 @@
+[
+  {
+    "label": "A",
+    "tx": "0xf0f6d3df4fa49f9209bd2baefe04dd50ae5ef6d11df0b9885e7163fad60df606",
+    "block": 12277554,
+    "forkBlock": 12277553,
+    "forkTime": 1796496048,
+    "sender": "0x0EA793af063c9DE84E81C9cb7507EA22877EB607",
+    "paymaster": "0x6bc0c098a27563c550c3fcfb47a8f38041a92b97",
+    "eip7702Auth": false,
+    "paymasterStakedInReplay": false,
+    "senderCodeBefore": "0xef01001c31b8d76114f196be3c1cb76ebdbcc1cb9f701d",
+    "allocAccounts": 9,
+    "gethChainId": 11155111,
+    "gethLatest": "0x6b145ab0",
+    "send": {
+      "error": {
+        "message": "account has forbidden write to 0x8091feebc7bde64d7328ec2df3271401cb9ea9ae slot 0x90dc89ac79f3187817161cdfa28d46c83d2dd0a519610796f2f5a8a89a9c83fc",
+        "code": -32502
+      }
+    },
+    "violations": [
+      {
+        "rule": "STO-010",
+        "entity": "account",
+        "description": "account has forbidden write to 0x8091feebc7bde64d7328ec2df3271401cb9ea9ae slot 0x90dc89ac79f3187817161cdfa28d46c83d2dd0a519610796f2f5a8a89a9c83fc"
+      },
+      {
+        "rule": "EREP-050",
+        "entity": "paymaster",
+        "description": "unstaked paymaster returned a context"
+      },
+      {
+        "rule": "STO-010",
+        "entity": "paymaster",
+        "description": "unstaked paymaster accessed paymaster slot 0x6fc34e4b3143f62afef7d54725e15c606ff72eca01029119d14b72db915daafc"
+      },
+      {
+        "rule": "EREP-050",
+        "entity": "paymaster",
+        "description": "unstaked paymaster returned a context"
+      },
+      {
+        "rule": "STO-010",
+        "entity": "paymaster",
+        "description": "unstaked paymaster accessed 0x8091feebc7bde64d7328ec2df3271401cb9ea9ae slot 0xa904dce87dac347b0984196d82582b521160b6f0760a612b8468f73b61a1ae83"
+      },
+      {
+        "rule": "EREP-050",
+        "entity": "paymaster",
+        "description": "unstaked paymaster returned a context"
+      }
+    ]
+  },
+  {
+    "label": "B",
+    "tx": "0xd157e5854a131e5eb5fde5720d15e305569dc24bec316c8676d4d64574ca5c75",
+    "block": 12277555,
+    "forkBlock": 12277554,
+    "forkTime": 1796496060,
+    "sender": "0xBa575f9d7D13985619378c30ad49E59d4E4D7E8c",
+    "paymaster": "0x6bc0c098a27563c550c3fcfb47a8f38041a92b97",
+    "eip7702Auth": true,
+    "paymasterStakedInReplay": false,
+    "senderCodeBefore": "0x",
+    "allocAccounts": 9,
+    "gethChainId": 11155111,
+    "gethLatest": "0x6b145abc",
+    "send": {
+      "error": {
+        "message": "account has forbidden write to 0x8091feebc7bde64d7328ec2df3271401cb9ea9ae slot 0x17c3abf8db9bbb3ebb3ca2ae8c31c480f8cd97ddf1f008d74264e0c598b6a021",
+        "code": -32502
+      }
+    },
+    "violations": [
+      {
+        "rule": "STO-010",
+        "entity": "account",
+        "description": "account has forbidden write to 0x8091feebc7bde64d7328ec2df3271401cb9ea9ae slot 0x17c3abf8db9bbb3ebb3ca2ae8c31c480f8cd97ddf1f008d74264e0c598b6a021"
+      },
+      {
+        "rule": "EREP-050",
+        "entity": "paymaster",
+        "description": "unstaked paymaster returned a context"
+      },
+      {
+        "rule": "STO-010",
+        "entity": "paymaster",
+        "description": "unstaked paymaster accessed paymaster slot 0x7475ff56d5c2650ce8e6c95166573861abaa53a4fd788295d5e163b51487623f"
+      },
+      {
+        "rule": "EREP-050",
+        "entity": "paymaster",
+        "description": "unstaked paymaster returned a context"
+      },
+      {
+        "rule": "STO-010",
+        "entity": "paymaster",
+        "description": "unstaked paymaster accessed 0x8091feebc7bde64d7328ec2df3271401cb9ea9ae slot 0x723bdf0304f62b939344d43a2a57bc6d72ec338c8d6e780910435537a9a233fe"
+      },
+      {
+        "rule": "EREP-050",
+        "entity": "paymaster",
+        "description": "unstaked paymaster returned a context"
+      }
+    ]
+  },
+  {
+    "label": "C",
+    "tx": "0x0501594b0e4e69848db78496262de3a2e5d72e27b206df8535552133d9fd451e",
+    "block": 12277556,
+    "forkBlock": 12277555,
+    "forkTime": 1796496072,
+    "sender": "0x3e02F16bD8f82a8D50130030a410323f2d2B4C76",
+    "paymaster": null,
+    "eip7702Auth": true,
+    "paymasterStakedInReplay": false,
+    "senderCodeBefore": "0x",
+    "allocAccounts": 16,
+    "gethChainId": 11155111,
+    "gethLatest": "0x6b145ac8",
+    "send": {
+      "userOpHash": "0x2e0338279037e204bf7ec6b7df3a4c9802bac6e35df5efa6657a56c605439dd8"
+    },
+    "violations": [],
+    "bundleNow": {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": "ok"
+    }
+  }
+]

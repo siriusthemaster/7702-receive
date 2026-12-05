@@ -18,8 +18,9 @@ interface IERC20PM {
 ///  K. Smart account (Kernel v4 / ERC-7579): callData = execute(batch) with exactly
 ///     [MODULE.batchSweep(sender, ...), FEE_TOKEN.transfer(paymaster, fee)]. Fee is paid in-band.
 ///  S. One-time stealth EOA delegated (EIP-7702) to ACCOUNT_IMPL: callData = exit(Exit) with
-///     reserveToken = FEE_TOKEN, reserveFor = this. The account approves `fee` in validation and the
-///     paymaster pulls it in postOp, also when execution reverted.
+///     reserveToken = FEE_TOKEN, reserveFor = this, reserveAmount >= fee. exit() approves the reserve
+///     before running the sweep in a try/catch self-call, and the paymaster pulls `fee` in postOp, also
+///     when the sweep failed. (Approving in validation would break ERC-7562 storage rules.)
 ///
 /// paymasterAndData = paymaster(20) | pmVerificationGas(16) | pmPostOpGas(16)
 ///                  | feeToken(20) | fee(32) | validUntil(6) | validAfter(6) | signature(65, only if SIGNER != 0)
@@ -31,12 +32,16 @@ interface IERC20PM {
 ///    In signer mode the sponsor signature also covers sender, nonce, callData, gas fields, fee,
 ///    chainId, this address and a validity window (returned as validUntil/validAfter).
 ///  - Deposit accounting: postOp books gas sponsored, fees collected and bad debt; owner withdraws fees.
-///  - Griefing: S mode is paid even if execution reverts. K mode cannot be (the sweep is what brings the
-///    fee), so a sender whose op reverts or fails to pay gets a strike and is refused after MAX_STRIKES.
+///  - Griefing: S mode is paid even if the sweep fails, as long as exit() itself runs: validation
+///    requires callGasLimit >= MIN_STEALTH_CALL_GAS so the approval cannot be starved of gas. K mode
+///    cannot be (the sweep is what brings the fee). A sender whose op reverts or fails to pay gets a
+///    strike and is refused after MAX_STRIKES.
 ///    Strikes stop repeat offenders, not Sybils (fresh senders are free): run with SIGNER set
 ///    (off-chain simulation before signing) for public use.
 /// @dev Validation reads only calldata, immutables, the sender's code, FEE_TOKEN.balanceOf(sender) and
-///  strikes[sender] (sender-associated). Checked offline against ERC-7562 by ts/src/erc7562.ts.
+///  strikes[sender] (both sender-associated). It returns a context (postOp), so ERC-7562 bundlers require
+///  this paymaster to be staked. Replayed against the eth-infinitism bundler + geth erc7562Tracer
+///  (ts/e2e/erc7562/).
 contract SweepPaymaster is BasePaymaster {
     struct Execution {
         address target;
@@ -80,6 +85,8 @@ contract SweepPaymaster is BasePaymaster {
     bytes4 private constant EXECUTE = bytes4(keccak256("execute(bytes32,bytes)"));
     uint256 private constant PM_DATA = 52;
     uint256 private constant FIXED_DATA = 64; // feeToken 20 + fee 32 + validUntil 6 + validAfter 6
+    /// @notice S mode: minimum callGasLimit, enough for exit() to approve the reserve and survive a failed sweep.
+    uint256 public constant MIN_STEALTH_CALL_GAS = 100_000;
 
     address public immutable MODULE;
     bytes4 public immutable SWEEP_SELECTOR;
@@ -106,6 +113,7 @@ contract SweepPaymaster is BasePaymaster {
     error InsufficientBalance();
     error BadPaymasterData();
     error ExceedsCollected();
+    error CallGasTooLow();
 
     constructor(IEntryPoint ep, Config memory c) BasePaymaster(ep) {
         MODULE = c.module;
@@ -177,7 +185,10 @@ contract SweepPaymaster is BasePaymaster {
 
         Mode mode = sweepMode(op.sender, op.callData, fee);
         if (mode == Mode.None) revert NotASweep();
-        if (mode == Mode.Stealth && IERC20PM(FEE_TOKEN).balanceOf(op.sender) < fee) revert InsufficientBalance();
+        if (mode == Mode.Stealth) {
+            if (uint128(uint256(op.accountGasLimits)) < MIN_STEALTH_CALL_GAS) revert CallGasTooLow();
+            if (IERC20PM(FEE_TOKEN).balanceOf(op.sender) < fee) revert InsufficientBalance();
+        }
 
         bool sigFailed;
         if (SIGNER != address(0)) {
@@ -195,7 +206,7 @@ contract SweepPaymaster is BasePaymaster {
         if (sel == StealthSweepAccount.exit.selector) {
             if (ACCOUNT_IMPL == address(0) || !_delegatesTo(sender, ACCOUNT_IMPL)) return Mode.None;
             StealthSweepAccount.Exit memory e = abi.decode(callData[4:], (StealthSweepAccount.Exit));
-            if (e.reserveToken != FEE_TOKEN || e.reserveFor != address(this)) return Mode.None;
+            if (e.reserveToken != FEE_TOKEN || e.reserveFor != address(this) || e.reserveAmount < fee) return Mode.None;
             if (e.tokens.length > MAX_TOKENS) return Mode.None;
             return Mode.Stealth;
         }
@@ -223,7 +234,7 @@ contract SweepPaymaster is BasePaymaster {
         (address sender, Mode mode, uint256 fee) = abi.decode(context, (address, Mode, uint256));
         bool paid;
         if (mode == Mode.Stealth) {
-            // pull the reserved fee whatever happened in execution
+            // pull the reserved fee whatever happened in the sweep
             (bool ok, bytes memory r) =
                 FEE_TOKEN.call(abi.encodeWithSelector(0x23b872dd, sender, address(this), fee));
             paid = ok && (r.length == 0 || abi.decode(r, (bool)));

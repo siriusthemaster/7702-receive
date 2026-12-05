@@ -7,7 +7,6 @@ import {IStealthSink} from "../sinks/IStealthSink.sol";
 
 interface IERC20Lite {
     function balanceOf(address) external view returns (uint256);
-    function allowance(address, address) external view returns (uint256);
 }
 
 /// @title StealthSweepAccount
@@ -16,10 +15,14 @@ interface IERC20Lite {
 /// without anyone first sending it ETH for gas.
 /// - The one-time key signs the 7702 authorization (to this code) and the UserOperation (raw userOpHash).
 /// - Gas comes either from a paymaster (token-only receipts) or from the account's own ETH (prefund).
-/// - Paymaster mode: during validation the account approves the paymaster for exactly `fee` of
-///   `feeToken`, both read from paymasterData and covered by the signed userOpHash. Execution leaves
-///   that allowance in the account, and the paymaster pulls it in postOp, even if execution reverted.
-///   So the paymaster is paid without trusting execution (griefing protection).
+/// - Paymaster mode: the signed Exit names the fee token, the paymaster and `reserveAmount`. The first
+///   thing `exit` does is approve the paymaster for `reserveAmount`; the sweep itself runs in a
+///   self-call wrapped in try/catch, so a failing sweep (bad token, bad sink, ...) cannot undo the
+///   approval, and the paymaster pulls its fee in postOp.
+///   The approval is NOT done in validateUserOp: allowance[sender][paymaster] lives at
+///   keccak(paymaster . keccak(sender . slot)), which ERC-7562 does not treat as sender-associated, so
+///   writing it during validation is a storage-rule violation for an unstaked account (STO-010/021;
+///   found by replaying the Sepolia ops through the eth-infinitism bundler with geth's erc7562Tracer).
 /// - Only the EntryPoint can execute, and only `exit`. There is no sponsor / signature path, so nothing
 ///   in the same bundle can drain the fee reserve between validation and postOp.
 /// @dev Runs in the EOA's context (address(this) == the stealth address). No storage. The EntryPoint
@@ -33,15 +36,16 @@ contract StealthSweepAccount is IAccount {
         bytes sinkParams;         // adapter params, e.g. abi.encode(precommitment, recovery) for Privacy Pools
         address reserveToken;     // fee token the paymaster pulls in postOp (address(0) = none)
         address reserveFor;       // the paymaster (must equal paymasterAndData[0:20] when reserveToken != 0)
+        uint256 reserveAmount;    // fee-token amount left in the account and approved to reserveFor (>= paymaster fee)
     }
 
     address public immutable ENTRY_POINT;
     uint256 private constant HALF_N = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0;
-    uint256 private constant PM_DATA = 52; // UserOperationLib.PAYMASTER_DATA_OFFSET
-
     event Exited(address indexed to, address indexed sink, bool settled);
+    event ExitFailed(address indexed to, bytes reason);
 
     error NotEntryPoint();
+    error NotSelf();
     error BadSink();
     error TransferFailed(address token);
 
@@ -57,17 +61,7 @@ contract StealthSweepAccount is IAccount {
     {
         if (msg.sender != ENTRY_POINT) revert NotEntryPoint();
         if (!_isOwnSig(userOpHash, op.signature)) return 1; // SIG_VALIDATION_FAILED
-        bytes calldata pmd = op.paymasterAndData;
-        if (pmd.length >= PM_DATA + 52 && op.callData.length >= 4 && bytes4(op.callData[0:4]) == this.exit.selector) {
-            Exit memory e = abi.decode(op.callData[4:], (Exit));
-            address pm = address(bytes20(pmd[0:20]));
-            address feeToken = address(bytes20(pmd[PM_DATA:PM_DATA + 20]));
-            uint256 fee = uint256(bytes32(pmd[PM_DATA + 20:PM_DATA + 52]));
-            // approve only what the signed op says it reserves, for the paymaster the op names
-            if (e.reserveToken == feeToken && e.reserveFor == pm && feeToken != address(0)) {
-                _call(feeToken, abi.encodeWithSelector(0x095ea7b3, pm, fee));
-            }
-        }
+        // ERC-7562: validation touches only the account's own state (signature check, prefund).
         if (missingAccountFunds != 0) {
             (bool ok,) = payable(msg.sender).call{value: missingAccountFunds}("");
             (ok);
@@ -75,25 +69,37 @@ contract StealthSweepAccount is IAccount {
         return 0;
     }
 
-    /// @notice Move everything (minus the paymaster's reserved fee) to `e.to`, then optionally settle the sink.
+    /// @notice Approve the paymaster's reserve, then move everything else to `e.to` (and optionally settle
+    /// the sink). The sweep runs in a self-call so its failure leaves the reserve approval in place.
     function exit(Exit calldata e) external {
         if (msg.sender != ENTRY_POINT) revert NotEntryPoint();
+        if (e.reserveToken != address(0) && e.reserveFor != address(0) && e.reserveAmount != 0) {
+            _call(e.reserveToken, abi.encodeWithSelector(0x095ea7b3, e.reserveFor, e.reserveAmount));
+        }
+        try this.sweep(e) returns (bool settled) {
+            emit Exited(e.to, e.sink, settled);
+        } catch (bytes memory reason) {
+            emit ExitFailed(e.to, reason);
+        }
+    }
+
+    /// @notice The sweep half of `exit`. Callable only by the account itself (the self-call from `exit`,
+    /// or the key holder sending a tx to its own address).
+    function sweep(Exit calldata e) external returns (bool settled) {
+        if (msg.sender != address(this)) revert NotSelf();
         if (e.sink != address(0) && IStealthSink(e.sink).sinkAddress(e.sinkParams) != e.to) revert BadSink();
         uint256 n = e.tokens.length;
+        bool reserving = e.reserveToken != address(0) && e.reserveFor != address(0);
         for (uint256 i; i < n; ++i) {
             address t = e.tokens[i];
             uint256 bal = IERC20Lite(t).balanceOf(address(this));
-            if (t == e.reserveToken && e.reserveFor != address(0)) {
-                uint256 keep = IERC20Lite(t).allowance(address(this), e.reserveFor);
-                bal = bal > keep ? bal - keep : 0;
-            }
+            if (reserving && t == e.reserveToken) bal = bal > e.reserveAmount ? bal - e.reserveAmount : 0;
             if (bal != 0) _call(t, abi.encodeWithSelector(0xa9059cbb, e.to, bal));
         }
         if (e.sweepEth && address(this).balance != 0) {
             (bool ok,) = e.to.call{value: address(this).balance}("");
             if (!ok) revert TransferFailed(address(0));
         }
-        bool settled;
         if (e.sink != address(0)) {
             address[] memory st = new address[](n + (e.sweepEth ? 1 : 0));
             for (uint256 i; i < n; ++i) st[i] = e.tokens[i];
@@ -103,7 +109,6 @@ contract StealthSweepAccount is IAccount {
                 settled = true;
             } catch {}
         }
-        emit Exited(e.to, e.sink, settled);
     }
 
     function _isOwnSig(bytes32 h, bytes calldata sig) private view returns (bool) {

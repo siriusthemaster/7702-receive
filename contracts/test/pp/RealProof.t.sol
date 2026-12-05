@@ -117,6 +117,7 @@ contract RealProofTest is Base {
         e.tokens = _tokens1();
         e.reserveToken = address(usdc);
         e.reserveFor = address(pm);
+        e.reserveAmount = fee;
 
         PackedUserOperation memory op;
         op.sender = s;

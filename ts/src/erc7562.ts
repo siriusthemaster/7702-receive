@@ -1,6 +1,7 @@
 // Offline ERC-7562 (validation scope rules) check over a debug_traceTransaction structLog trace.
 // This is NOT a bundler: it replays the validation phase of one handleOps tx that already ran.
-// Anvil has no custom JS tracers, so the rules are re-implemented over the plain opcode trace.
+// Anvil has no native erc7562Tracer, so the rules are re-implemented over the plain opcode trace. This is a
+// quick pre-check only; the authoritative check is ts/e2e/erc7562/ (eth-infinitism bundler + geth erc7562Tracer).
 // Covered: banned opcodes (OP-011/012), GAS only before a call (OP-012), CREATE/CREATE2 (OP-031),
 // extcode*/call to codeless address (OP-041/042), value calls (OP-061), calls into the EntryPoint (OP-052/053),
 // storage access (STO-010/021, associated slots), one-time precompile allowlist.
@@ -50,7 +51,11 @@ export function checkValidation(inp: CheckInput): Report {
   if (end < 0) end = t.length;
 
   // sha3 preimages seen so far, to decide whether a slot is associated with the sender
-  const assoc = new Set<bigint>(); // hashes of preimages that contain the sender or an already associated hash (nested mappings)
+  // hashes whose preimage STARTS with the sender (keccak(sender . x)), as in ERC-7562 and the eth-infinitism
+  // ERC7562Parser. Nested mappings keyed second by the sender (e.g. allowance[sender][spender] =
+  // keccak(spender . keccak(sender . slot))) are NOT associated: an earlier version of this checker accepted
+  // them and so missed the validation-time approve that the reference bundler rejects.
+  const assoc = new Set<bigint>();
   type Frame = { ctx: string; code: string; entity: Entity | "ep" | "other"; staticCall: boolean };
   const stack: Frame[] = [];
   let frames = 0, create2InFactory = 0;
@@ -101,11 +106,7 @@ export function checkValidation(inp: CheckInput): Report {
       if (nx?.stack && len >= 32) {
         const data = memWord(l, off, len);
         if (data) {
-          const sb = BigInt(sender);
-          for (let k = 0; k + 64 <= data.length; k += 64) {
-            const w = BigInt("0x" + data.slice(k, k + 64));
-            if (w === sb || assoc.has(w)) { assoc.add(BigInt(top(nx.stack, 0))); break; }
-          }
+          if (BigInt("0x" + data.slice(0, 64)) === BigInt(sender)) assoc.add(BigInt(top(nx.stack, 0)));
         }
       }
     }

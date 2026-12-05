@@ -30,7 +30,7 @@ export const ZERO = "0x0000000000000000000000000000000000000000" as Address;
 export const INITCODE_7702 = pad("0x7702", { dir: "right", size: 20 });
 
 export const EXIT_TUPLE =
-  "(address to,address[] tokens,bool sweepEth,address sink,bytes sinkParams,address reserveToken,address reserveFor)";
+  "(address to,address[] tokens,bool sweepEth,address sink,bytes sinkParams,address reserveToken,address reserveFor,uint256 reserveAmount)";
 export const stealthAccountAbi = parseAbi([`function exit(${EXIT_TUPLE} e)`, "function ENTRY_POINT() view returns (address)"]);
 export const paymasterAbi = parseAbi([
   "function requiredFee(uint256 maxCost) view returns (uint256)",
@@ -55,6 +55,8 @@ export type Exit = {
   sinkParams: Hex;
   reserveToken: Address;
   reserveFor: Address;
+  /** fee-token amount exit() approves to the paymaster before sweeping (>= the paymaster fee) */
+  reserveAmount: bigint;
 };
 
 // ------------------------------------------------------------------ 1. one-time keys (scheme 1 and 3)
@@ -214,6 +216,9 @@ export async function buildExit(p: {
   const sender = privateKeyToAccount(p.oneTimeKey).address;
   const authorization = await signExitAuthorization({ client: p.client, oneTimeKey: p.oneTimeKey, chainId: p.chainId, accountImpl: p.accountImpl });
   const pm = p.paymaster;
+  const nonce = (await p.client.readContract({ address: p.entryPoint, abi: entryPointAbi, functionName: "getNonce", args: [sender, 0n] })) as bigint;
+  const cost = maxCost(g, p.maxFeePerGas, !!pm);
+  const fee = pm ? (pm.fee ?? ((await p.client.readContract({ address: pm.address, abi: paymasterAbi, functionName: "requiredFee", args: [cost] })) as bigint)) : 0n;
   const exit: Exit = {
     to: p.to,
     tokens: p.tokens,
@@ -222,10 +227,8 @@ export async function buildExit(p: {
     sinkParams: p.sink?.params ?? "0x",
     reserveToken: pm ? pm.feeToken : ZERO,
     reserveFor: pm ? pm.address : ZERO,
+    reserveAmount: fee,
   };
-  const nonce = (await p.client.readContract({ address: p.entryPoint, abi: entryPointAbi, functionName: "getNonce", args: [sender, 0n] })) as bigint;
-  const cost = maxCost(g, p.maxFeePerGas, !!pm);
-  const fee = pm ? (pm.fee ?? ((await p.client.readContract({ address: pm.address, abi: paymasterAbi, functionName: "requiredFee", args: [cost] })) as bigint)) : 0n;
   const op: PackedUserOperation = {
     sender,
     nonce,

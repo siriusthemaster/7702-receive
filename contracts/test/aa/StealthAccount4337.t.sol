@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {Base} from "../Base.t.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {StealthSweepAccount} from "../../src/aa/StealthSweepAccount.sol";
 import {SweepPaymaster} from "../../src/aa/SweepPaymaster.sol";
 import {EntryPoint} from "account-abstraction/core/EntryPoint.sol";
@@ -84,6 +85,8 @@ contract StealthAccount4337Test is Base {
         view
         returns (PackedUserOperation memory op)
     {
+        // the signed Exit reserves exactly the quoted fee unless a test set reserveAmount itself
+        if (address(p) != address(0) && e.reserveToken != address(0) && e.reserveAmount == 0) e.reserveAmount = fee;
         op.sender = vm.addr(pk);
         op.nonce = ep.getNonce(op.sender, 0);
         op.initCode = abi.encodePacked(MARKER);
@@ -166,20 +169,88 @@ contract StealthAccount4337Test is Base {
         assertLe(s.balance, maxCost, "only the unused prefund refund is left");
     }
 
-    function test_feePulledEvenWhenExecutionReverts() public {
+    function test_feePulledEvenWhenSweepFails() public {
         uint256 pk = _stealthPk(3);
         address s = _stealth(pk, 100e6, 1);
         StealthSweepAccount.Exit memory e = _exit(address(new RejectEth()));
-        e.sweepEth = true; // ETH to a contract that reverts => whole execution reverts
+        e.sweepEth = true; // ETH to a contract that reverts => the sweep self-call reverts
+        vm.recordLogs();
         _handle(_op(pk, e, pm, 0.5e6, address(usdc)));
+        assertTrue(_sawExitFailed(), "ExitFailed emitted");
         assertEq(usdc.balanceOf(address(pm)), 0.5e6, "paymaster still paid");
-        assertEq(usdc.balanceOf(s), 99.5e6, "rest untouched");
-        assertEq(pm.strikes(s), 1);
+        assertEq(usdc.balanceOf(s), 99.5e6, "rest untouched (sweep rolled back)");
+        assertEq(s.balance, 1, "ETH untouched");
+        assertEq(pm.strikes(s), 0, "paid op is not a strike");
         (, uint96 collected,, uint32 failed) = pm.totals();
         (uint128 bad,) = pm.ledger();
         assertEq(bad, 0, "no bad debt");
-        assertEq(failed, 1);
+        assertEq(failed, 0);
         assertEq(collected, 0.5e6);
+    }
+
+    function _sawExitFailed() internal returns (bool) {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == StealthSweepAccount.ExitFailed.selector) return true;
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ ERC-7562 shape of validation
+
+    /// Validation must not write the token allowance (keccak(pm . keccak(sender . slot)) is not
+    /// sender-associated under ERC-7562); it may only touch the account itself and the EntryPoint deposit.
+    function test_validationWritesNoTokenStorage() public {
+        uint256 pk = _stealthPk(21);
+        address s = _stealth(pk, 100e6, 0);
+        PackedUserOperation memory op = _op(pk, _exit(dest), pm, 0.5e6, address(usdc));
+        bytes32 h = ep.getUserOpHash(op);
+        vm.record();
+        vm.prank(address(ep));
+        uint256 vd = StealthSweepAccount(payable(s)).validateUserOp(op, h, 0);
+        (, bytes32[] memory writes) = vm.accesses(address(usdc));
+        assertEq(vd, 0, "signature ok");
+        assertEq(writes.length, 0, "no token storage written in validation");
+        assertEq(usdc.allowance(s, address(pm)), 0, "no allowance before execution");
+    }
+
+    function test_approvalHappensInExecution() public {
+        uint256 pk = _stealthPk(22);
+        address s = _stealth(pk, 100e6, 0);
+        StealthSweepAccount.Exit memory e = _exit(dest);
+        e.reserveAmount = 0.7e6; // reserve more than the fee: the surplus stays approved, not swept
+        _handle(_op(pk, e, pm, 0.5e6, address(usdc)));
+        assertEq(usdc.balanceOf(dest), 99.3e6);
+        assertEq(usdc.balanceOf(address(pm)), 0.5e6);
+        assertEq(usdc.balanceOf(s), 0.2e6, "unused reserve stays with the one-time key");
+        assertEq(usdc.allowance(s, address(pm)), 0.2e6);
+    }
+
+    function test_rejectsReserveBelowFee() public {
+        uint256 pk = _stealthPk(23);
+        _stealth(pk, 100e6, 0);
+        StealthSweepAccount.Exit memory e = _exit(dest);
+        e.reserveAmount = 0.5e6 - 1;
+        _expectFail(_op(pk, e, pm, 0.5e6, address(usdc)), _pmRevert(abi.encodeWithSelector(SweepPaymaster.NotASweep.selector)));
+    }
+
+    function test_rejectsCallGasBelowStealthMinimum() public {
+        uint256 pk = _stealthPk(24);
+        _stealth(pk, 100e6, 0);
+        StealthSweepAccount.Exit memory e = _exit(dest);
+        e.reserveAmount = 0.5e6;
+        PackedUserOperation memory op = _op(pk, e, pm, 0.5e6, address(usdc));
+        op.accountGasLimits = bytes32(uint256(300_000) << 128 | uint256(99_999));
+        (uint8 v, bytes32 r, bytes32 ss) = vm.sign(pk, ep.getUserOpHash(op));
+        op.signature = abi.encodePacked(r, ss, v);
+        _expectFail(op, _pmRevert(abi.encodeWithSelector(SweepPaymaster.CallGasTooLow.selector)));
+    }
+
+    function test_sweepOnlyCallableBySelf() public {
+        uint256 pk = _stealthPk(25);
+        address s = _stealth(pk, 100e6, 0);
+        vm.expectRevert(StealthSweepAccount.NotSelf.selector);
+        StealthSweepAccount(payable(s)).sweep(_exit(makeAddr("thief")));
     }
 
     function test_replayOfSameOpRejected() public {
@@ -251,17 +322,22 @@ contract StealthAccount4337Test is Base {
         _expectFail(_op(pk, _exit(dest), pm, 0.5e6, address(usdc)), _pmRevert(abi.encodeWithSelector(SweepPaymaster.InsufficientBalance.selector)));
     }
 
-    function test_strikesStopARepeatOffender() public {
+    /// S mode: a failing sweep still pays (approval happens before the try/catch sweep), so it is not
+    /// a strike and the sender may retry. Strikes for unpaid ops are covered in Kernel4337.t.sol.
+    function test_failedSweepsArePaidNotStruck() public {
         uint256 pk = _stealthPk(12);
         address s = _stealth(pk, 100e6, 1);
         StealthSweepAccount.Exit memory e = _exit(address(new RejectEth()));
         e.sweepEth = true;
         _handle(_op(pk, e, pm, 0.5e6, address(usdc)));
         _handle(_op(pk, e, pm, 0.5e6, address(usdc)));
-        assertEq(pm.strikes(s), 2);
-        _expectFail(_op(pk, e, pm, 0.5e6, address(usdc)), _pmRevert(abi.encodeWithSelector(SweepPaymaster.TooManyStrikes.selector)));
-        pm.clearStrikes(s);
         assertEq(pm.strikes(s), 0);
+        (, uint96 collected,, uint32 failed) = pm.totals();
+        assertEq(collected, 1e6);
+        assertEq(failed, 0);
+        // the retry with a good destination goes through
+        _handle(_op(pk, _exit(dest), pm, 0.5e6, address(usdc)));
+        assertEq(usdc.balanceOf(dest), 98.5e6);
     }
 
     function test_badPaymasterDataLength() public {
@@ -311,7 +387,9 @@ contract StealthAccount4337Test is Base {
         _stealth(pk, 100e6, 0);
         PackedUserOperation memory op = _op(pk, _exit(dest), pm, 0.5e6, address(usdc));
         // swap the destination but keep the sponsor signature
-        op.callData = abi.encodeCall(StealthSweepAccount.exit, (_exit(makeAddr("other"))));
+        StealthSweepAccount.Exit memory other = _exit(makeAddr("other"));
+        other.reserveAmount = 0.5e6;
+        op.callData = abi.encodeCall(StealthSweepAccount.exit, (other));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, ep.getUserOpHash(op));
         op.signature = abi.encodePacked(r, s, v);
         _expectFail(op, abi.encodeWithSelector(IEntryPoint.FailedOp.selector, 0, "AA34 signature error"));

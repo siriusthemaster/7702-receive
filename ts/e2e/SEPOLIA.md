@@ -63,7 +63,7 @@ Gas on Sepolia is much higher than on anvil for account creation and state write
 
 ## Not covered
 
-- ERC-7562 trace check: public RPC has no `debug_traceTransaction`, so the offline checker was not run on this tx.
+- ERC-7562 trace check: public RPC has no `debug_traceTransaction`, so the offline checker was not run on this tx. (The later gasless-run ops were replayed; see "ERC-7562 replay" below.)
 - Privacy Pools withdrawal: needs a real ZK proof and an ASP-approved root. Only the deposit was run. Note secrets are in the secrets dir, not here.
 - `sepolia-state.json` holds public data only. Keys are in `/home/box/.secrets/sepolia-7702-keys.json` (mode 600).
 
@@ -120,11 +120,98 @@ On-chain outcomes, re-read after the run:
 | Scheme 1 token, signer-mode paymaster, with 7702 authorization | 602,723 | 231k |
 | Scheme 3 ETH, self-paid, into the real Privacy Pools ETH pool | 1,497,293 | 161k (fresh address, no pool) |
 
-### Not covered
+### Not covered in this run (both done later, see below)
 
-- ERC-7562 trace check: the public RPC has no `debug_traceTransaction`.
-- Privacy Pools withdrawal: needs a real ZK proof and an ASP-approved root. Only the deposit was run. Note secrets are in git-ignored `ts/e2e/.demo-sepolia-notes.json`, not here.
+- ERC-7562 trace check: the public RPC has no `debug_traceTransaction`. See "ERC-7562 replay" below.
+- Privacy Pools withdrawal. See "Privacy Pools withdrawal of the step-C deposit" below.
 
 ```
 NETWORK=sepolia CONFIRM_NETWORK=11155111 SEPOLIA_RPC_URL=... npm run e2e:exit:sepolia
 ```
+
+## ERC-7562 replay of ops A, B, C (5 Dec 2026)
+
+Validator: the [eth-infinitism reference bundler](https://github.com/eth-infinitism/bundler) (master `aae7714`,
+account-abstraction submodule pinned at `cc3893b` = EntryPoint v0.8) in **safe mode** (no `--unsafe`), with geth
+1.17.11's native `erc7562Tracer` and the bundler's `ERC7562Parser`. How (`ts/e2e/erc7562/replay-geth.ts`):
+
+1. anvil forks Sepolia at the block before each `handleOps` and a `prestateTracer` snapshot of the original
+   `handleOps` (with its EIP-7702 authorization) plus the bundler's own stake lookups is taken;
+2. that snapshot becomes the alloc of a geth `--dev` genesis with chainId 11155111 and the fork block's timestamp
+   (so the paymaster's 15-minute `validUntil` is judged as at submission);
+3. the exact original signed UserOperation goes to the bundler with `eth_sendUserOperation`.
+
+Every violation the parser finds is listed (local diagnostic patch, see `ts/e2e/erc7562/README.md`).
+Results: `ts/e2e/erc7562/replay-geth-results*.json`.
+
+### Contracts as deployed on Sepolia
+
+| Rule group | A (scheme 3, token, paymaster) | B (scheme 1, token, signer-mode paymaster) | C (scheme 3, ETH, self-paid, PP sink) |
+| --- | --- | --- | --- |
+| Opcode rules (OP-011 banned opcodes, OP-012 GAS, OP-020 OOG, OP-031 CREATE, OP-041/042 EXTCODE, OP-052..062 calls/EntryPoint) | pass | pass | pass |
+| Account storage (STO-010/021) | **FAIL**: the account wrote `allowance[sender][paymaster]` in TestUSD during validation | **FAIL**: same | pass |
+| Paymaster storage while unstaked (STO-010/031/033) | **FAIL**: reads its own `strikes[sender]` and `TestUSD.balanceOf(sender)` | **FAIL**: same | n/a |
+| Paymaster stake / reputation (EREP-050: unstaked paymaster returned a context) | **FAIL** (paymaster unstaked on Sepolia) | **FAIL** | n/a |
+| Verdict | rejected (`-32502`) | rejected (`-32502`) | **accepted** |
+
+Same replay with the paymaster marked as staked in the genesis (`STAKE_PM=1`): A and B are still rejected,
+only on the account write (STO-010). So the account rule was a real contract bug; the paymaster findings
+are a deployment requirement (stake).
+
+Why the account rule fails: `allowance[owner][spender]` lives at `keccak(spender . keccak(owner . slot))`.
+ERC-7562 only treats `keccak(sender . x) + n` as sender-associated, so the outer slot belongs to the
+paymaster, not the sender. The offline checker in `ts/src/erc7562.ts` accepted nested mappings and missed it.
+That is fixed now, with a regression test.
+
+### Fix and re-check
+
+- `StealthSweepAccount`: `validateUserOp` now only checks the signature and pays the prefund. `Exit` got
+  `reserveAmount`. `exit()` first approves `reserveAmount` to the paymaster, then runs the sweep as a
+  self-call inside try/catch (`sweep()`, self-only). A failing sweep (bad token, reverting destination, bad
+  sink) cannot undo the approval, so the paymaster is still paid in postOp.
+- `SweepPaymaster`: S mode requires `reserveAmount >= fee` and `callGasLimit >= MIN_STEALTH_CALL_GAS` (100k),
+  so the approval cannot be starved of gas. Validation still reads only calldata, the sender's code,
+  `strikes[sender]` and `FEE_TOKEN.balanceOf(sender)`. It returns a context, so **it must be staked**.
+- Tests: forge 76/76 (new: no token storage written in validation; approval happens in execution; fee
+  pulled when the sweep fails; reserve below fee rejected; low call gas rejected; `sweep` self-only).
+  TS 20/20 (new: nested-mapping association test for the offline checker). Anvil e2e passes.
+
+Re-check of the fixed contracts with the same bundler and tracer (`ts/e2e/erc7562/local-fixed.ts`): a local
+geth `--dev` chain (chainId 1337) with the canonical EntryPoint v0.8 and SenderCreator bytecode copied from
+Sepolia. Fresh StealthSweepAccount, SweepPaymaster (signer mode) and TestUSD; ops built by `buildExit`; bundled
+through the bundler (`debug_bundler_sendBundleNow`). Results: `ts/e2e/erc7562/local-fixed-results.json`.
+
+| Op (fixed contracts) | Paymaster unstaked | Paymaster staked (1 ETH, 1 day) |
+| --- | --- | --- |
+| A' token exit, signer-mode paymaster | rejected: EREP-050 (context), STO-010 (paymaster reads `strikes[sender]` and `balanceOf(sender)` while unstaked) | **accepted, 0 violations**, bundled, success, 345,313 gas |
+| B' token exit, second key | not run | **accepted, 0 violations**, bundled, success, 314,533 gas |
+| C' ETH exit, self-paid | n/a | **accepted, 0 violations**, bundled, success, 261,669 gas |
+
+Not redeployed on Sepolia: the fixed contracts and a paymaster stake would need a new deployment, and the
+stake (bundlers' minimum) would go over the 0.01 ETH demo cap.
+
+## Privacy Pools withdrawal of the step-C deposit (5 Dec 2026)
+
+`ts/e2e/pp-withdraw.ts` (one command: `npm run pp:withdraw`; `DRY_RUN=1` stops before submitting; exits with
+code 2 while the ASP has not approved).
+
+- ASP (0xbow testnet, `https://dw.0xbow.io`, `deposits-by-label`): label of the C deposit has review status
+  **approved**. The ASP root built from `mt-leaves` equals `Entrypoint.latestRoot()`, and the state root equals
+  `pool.currentRoot()`.
+- Recipient: a fresh ERC-5564 scheme-1 stealth address of the demo recipient,
+  [0xdaB66BA1Ef052109568537B14F9201b37E4213D5](https://sepolia.etherscan.io/address/0xdaB66BA1Ef052109568537B14F9201b37E4213D5).
+  The script checks it never had a balance or a tx. Its ephemeral key and the new change note are in git-ignored
+  `.demo-sepolia-notes.json`.
+- Proof: a real Groth16 withdrawal proof from `@0xbow/privacy-pools-core-sdk` 0.1.15 (its `withdraw.wasm`/`zkey`).
+  Full amount; the change commitment has value 0. Proving took about 3.3 s. snarkjs verify was true, and so was the
+  pool's on-chain verifier `0x822f33Ed5Ac1d33ceed4EEC60A99b06e5053A00a.verifyProof`.
+- Submission: through the public 0xbow testnet relayer (`testnet-relayer.privacypools.com`), using its signed
+  fee commitment (14 bps). The deployer never touches the withdrawal, so nothing links it to the deposit.
+  `MODE=self` would make the demo deployer call `Entrypoint.relay` with fee 0 instead.
+- Tx: [0x95d2448f6df473abc1d241532e279e8ca0f3aebd44b097e7cfe2f8f9ff9ccea4](https://sepolia.etherscan.io/tx/0x95d2448f6df473abc1d241532e279e8ca0f3aebd44b097e7cfe2f8f9ff9ccea4),
+  block 12277701, 1,011,369 gas, paid by the relayer `0x696fe46495688fc9e99bad2daf2133b33de364ea`.
+- Result: the recipient holds 0.001282536099735702 ETH, which is 0.0012843341675703 minus the 14 bps relay
+  fee. The note's nullifier is spent (`nullifierHashes` = true). The demo deployer spent 0 ETH on this step.
+- Not published: no ERC-5564 announcement for this recipient. The receiver knows the ephemeral key from the
+  local notes. A relayer-side stealth announcement is what the separate `privacy-pools` stealth-withdrawals
+  branch adds.

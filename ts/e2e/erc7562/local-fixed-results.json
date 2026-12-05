@@ -1,0 +1,100 @@
+{
+  "chainId": 1337,
+  "phases": {
+    "unstakedPaymaster": {
+      "A'": {
+        "sender": "0xdB141D72FDC9fAb91DD03FEc50D258c40A6769DD",
+        "kind": "token",
+        "violations": [
+          {
+            "rule": "EREP-050",
+            "entity": "paymaster",
+            "description": "unstaked paymaster returned a context"
+          },
+          {
+            "rule": "STO-010",
+            "entity": "paymaster",
+            "description": "unstaked paymaster accessed paymaster slot 0x4a8c112821baf1ad92bd8197626ce2726031cc52c41e824f42934f942ba181fb"
+          },
+          {
+            "rule": "EREP-050",
+            "entity": "paymaster",
+            "description": "unstaked paymaster returned a context"
+          },
+          {
+            "rule": "STO-010",
+            "entity": "paymaster",
+            "description": "unstaked paymaster accessed 0x5fbdb2315678afecb367f032d93f642f64180aa3 slot 0x02553255ed64871c1283637b9840467db5d4d96c3120754d97300358378c5c8b"
+          },
+          {
+            "rule": "EREP-050",
+            "entity": "paymaster",
+            "description": "unstaked paymaster returned a context"
+          }
+        ],
+        "validation": "REJECTED",
+        "error": {
+          "message": "unstaked paymaster returned a context",
+          "code": -32502
+        }
+      }
+    },
+    "stakedPaymaster": {
+      "A'": {
+        "sender": "0x8B92D1e4EcD4d117e28FA41ec8d6e494d659Bb93",
+        "kind": "token",
+        "violations": [],
+        "validation": "ACCEPTED",
+        "userOpHash": "0x7e78084b821d8dd51de0279547bfd803c7cb4a5ee1450194f8f4fe012195ddd1",
+        "bundle": "ok",
+        "receipt": {
+          "success": true,
+          "actualGasUsed": 345313,
+          "tx": "0x95668435387e6292fa058e4098dbc696f7b3499a479dfe6e0184da8e061a2b22"
+        },
+        "destToken": "85.33",
+        "senderToken": "0"
+      },
+      "B'": {
+        "sender": "0x68500cdeeC31eBC7788155D2B91D1647390CBda7",
+        "kind": "token",
+        "violations": [],
+        "validation": "ACCEPTED",
+        "userOpHash": "0xfd7432ae3c343a171d7e4ee62de840eb29cb83dba84fb189f3f103708919f966",
+        "bundle": "ok",
+        "receipt": {
+          "success": true,
+          "actualGasUsed": 314533,
+          "tx": "0x36cff2903a976bd0f5ef6f29db0ce090e4cd5bf8b763e0fcd03980ebca9898f1"
+        },
+        "destToken": "85.33",
+        "senderToken": "0"
+      },
+      "C'": {
+        "sender": "0x7584aC7BD8F7963234d9804Db360ACb11C5F27b2",
+        "kind": "eth",
+        "violations": [],
+        "validation": "ACCEPTED",
+        "userOpHash": "0xc63ec6cf1b628d3b6cf2a1770fd639fa750361e1068dd57fd70cdbda9b4141ca",
+        "bundle": "ok",
+        "receipt": {
+          "success": true,
+          "actualGasUsed": 261669,
+          "tx": "0x44a37aefcaf1d220ca03a636e675fbe9bc427044b8e6d93a6a04041fe7eca015"
+        },
+        "destEth": "46160000000000000"
+      }
+    }
+  },
+  "deployed": {
+    "token": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+    "acct": "0xe7f1725e7734ce288f8367e1bb143e90bb3f0512",
+    "pm": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0"
+  },
+  "paymasterTotals": [
+    "736578916943723",
+    "29340000",
+    "2",
+    "0"
+  ]
+}

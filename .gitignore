@@ -9,3 +9,4 @@ contracts/lib/pp-deps/
 
 # demo keys for the Sepolia exit run (never commit)
 ts/e2e/.demo-*
+ts/e2e/erc7562/logs/

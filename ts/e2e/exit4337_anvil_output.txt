@@ -1,28 +1,32 @@
+
+> @ephmoney/private-receive-7702@0.0.1 e2e:exit
+> NETWORK=anvil tsx e2e/exit4337.ts
+
 ok  deploy EntryPoint | gas 3725250 | 0xe8c17bc4c621a9a564863c024901434df086763b21f8288120ca9b08320118eb
 ok  deploy TestUSD | gas 854358 | 0x7af204dba7bacaf66f26225820f27c67ec183f96c80ac806577f1ee8306dbcf5
-ok  deploy StealthSweepAccount | gas 765413 | 0xdd0d35e41e949696ffb25448d4dd7a9e3a29c274c5e30ec2163f840575082030
-ok  deploy SweepPaymaster (signer mode) | gas 2159097 | 0x3e956ab2478ac29a1b0009316172bd5d9810b69d480ff378ddd3959a4829f54e
-ok  deploy SweepPaymaster (permissionless) | gas 2158857 | 0x5a252960fd08e079b1f6f321517b46d144efcd00da4d84c9fd487b91ce8bef8c
-ok  paymaster (signer) EntryPoint deposit 1 ETH | gas 55746 | 0x4303169eb36431cd20f2a44160643e0e4c27137bb11f4d2b7dc7b09a99353a0f
-ok  paymaster (open) EntryPoint deposit 1 ETH | gas 55746 | 0xe45a45cbd53da5a9df08e3340113ec5ea26f244103cb9930c224576ab643c801
+ok  deploy StealthSweepAccount | gas 766817 | 0xcd8e6734bcca05d2111f8b8c63cbf04eb17d479f34a2f3684d7376851c05f97d
+ok  deploy SweepPaymaster (signer mode) | gas 2184195 | 0xd3f6a1d0a6a32d2d098cbbadfaf1725e02e8d6f672d8f21e0b092aa410cce36c
+ok  deploy SweepPaymaster (permissionless) | gas 2183955 | 0xc3f8099ffb9e75b596830f856844624d7aa5521762d8e8b67ff27319e65eea1a
+ok  paymaster (signer) EntryPoint deposit 1 ETH | gas 55768 | 0xf939170664e2bc17881d34aeaec01f23e40167d279f0bcb9941939264d421de1
+ok  paymaster (open) EntryPoint deposit 1 ETH | gas 55768 | 0xaaea990793c685d7e81612eadf010efe963c9fda46a882cc9a1a7522238fa2e7
 EntryPoint v0.8 0x5fbdb2315678afecb367f032d93f642f64180aa3 | StealthSweepAccount 0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0 | SweepPaymaster signer-mode 0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9 | permissionless 0xdc64a140aa3e981100a9beca4e685f962f0cf6c9
 recipient: ERC-8441 scheme 3 meta-address 1250 bytes (ML-KEM-768 + secp256k1), scheme 1 meta-address 66 bytes
-ok  A (scheme 3, token): mint 100 tUSD to one-time address | gas 68231 | 0xd81d69c5796b0a5144ced70d43af286c794ffd0acc6f9464805d592a28ab9ec8
-ok  A (scheme 3, token): ERC-5564 announce, schemeId 3 | gas 70310 | 0x1742157da0d3173ae86be04d28ca017beca97a11518be6823aa3b101a0424205
-ok  B (scheme 1, token): mint 40 tUSD to one-time address | gas 51131 | 0x9274458a35583ed7a70757ae6151ea19d55e35e8647179a1f0cc227bfd344e21
-ok  B (scheme 1, token): ERC-5564 announce, schemeId 1 | gas 28733 | 0xbcae4720b074211dc3049ab74efc623aae5f892fe3fcea87379956bda9d4fa91
-ok  C (scheme 3, ETH): send 0.05 ETH to one-time address | gas 21000 | 0xda4b9d2cd80ff0e126c6a7f93962e10ff323cc2f078ad82055d932a5ac7dbdd4
-ok  C (scheme 3, ETH): ERC-5564 announce, schemeId 3 | gas 70370 | 0x9b17e6eb4cdf42323aa14adeee12e13fcea37fffc27b4c6431aa0b1cc038871a
+ok  A (scheme 3, token): mint 100 tUSD to one-time address | gas 68231 | 0x3c6debdc388c127711bf36ec000a097ea4001ddc0f20677b80101870b581d195
+ok  A (scheme 3, token): ERC-5564 announce, schemeId 3 | gas 70310 | 0xed4fa6662b232737b3cdf4418f24b5a6d35b2def3113a940fb77a2716b4691ed
+ok  B (scheme 1, token): mint 40 tUSD to one-time address | gas 51131 | 0x13cc9888cc4c159c429aedfd0cc44e554411d7b0ad06729cf8c726dacea06a56
+ok  B (scheme 1, token): ERC-5564 announce, schemeId 1 | gas 28733 | 0x1beaf3c8db0f4764a5e0c15eb3a6bddf523ccbee804d55d6c1d699938280a6c6
+ok  C (scheme 3, ETH): send 0.05 ETH to one-time address | gas 21000 | 0x313b88604bb24d7bc571342d1b30d30e9eeab4deda50767539b0bd74c5c28974
+ok  C (scheme 3, ETH): ERC-5564 announce, schemeId 3 | gas 70460 | 0x367eaa92edbd727dd0edd2875276cb00f601569b8c72e8516e7eb86bdda7c5bf
 scan: 3 payments matched (scheme 3, 1, 3); every one-time key re-derived and checked against its address
-ok  A: handleOps (type-4, 1 authorization) | gas 223326 | 0xab6c40957924c486c579fd1ce0420dcc44931dbeeade0690df669bb02404e2e4
-A: ERC-7562 validation replay (account + paymaster, 6291 steps, 5 frames): 0 violations
-A  scheme 3 -> fresh 0x04C860e6A4937743e6d057e30A5EB33E1C4Da2c3: 97.154575 tUSD, paymaster fee 2.845425 tUSD pulled in postOp, stealth ETH balance 0 throughout
-ok  B: handleOps (type-4, 1 authorization) | gas 231459 | 0xa1f8999861acf906ebcec081aa88d40fe0028c359088b809f49c5c37e57566b5
-B: ERC-7562 validation replay (account + paymaster, 7309 steps, 5 frames): 0 violations
-B  scheme 1 -> fresh 0x6c1942E224A89D8d041B16E988aBc9831528ba9c: 37.295837 tUSD via signer-mode paymaster (sponsor co-signed, 15 min window)
-ok  C: handleOps (type-4, 1 authorization) | gas 160901 | 0x6bf92dc30b77c32be62312564244088a5d3a8ffeffb5434f3b5e8f0d0733d1d9
-C  scheme 3 ETH -> fresh 0xcEFBe61f28335dA2CB92ad2000618614A74dD176: 0.04942627944318 ETH; the stealth paid its own prefund (no paymaster, nobody funded it); unused prefund 0.00036659534320423 ETH is credited to the stealth's EntryPoint deposit
+ok  A: handleOps (type-4, 1 authorization) | gas 222610 | 0x8b51eff664dccab286b05e112ef955e814e63f2fad71c8a959ca12bd303f269b
+A: ERC-7562 validation replay (account + paymaster, 5196 steps, 4 frames): 0 violations
+A  scheme 3 -> fresh 0x6e01864E0F7020c6a65D0D73569edf4bDa6AB3dC: 97.154027 tUSD, paymaster fee 2.845973 tUSD pulled in postOp, stealth ETH balance 0 throughout
+ok  B: handleOps (type-4, 1 authorization) | gas 230742 | 0xf9d40cb446b3c2204c405e5b9ec67fb358aa53b2d77f5b6205c6c644ff3d15e5
+B: ERC-7562 validation replay (account + paymaster, 6214 steps, 4 frames): 0 violations
+B  scheme 1 -> fresh 0x25905e22140175Ae813c7106ed54bB60854bBACE: 37.295357 tUSD via signer-mode paymaster (sponsor co-signed, 15 min window)
+ok  C: handleOps (type-4, 1 authorization) | gas 163093 | 0x4b9ad466692857f7648b49548d888e5abb044b0387c12d2a75ed8849c70fe236
+C  scheme 3 ETH -> fresh 0xEbE8AC5297E5432e79cb2b80cFa3e446Ec92D81D: 0.0494261871864 ETH; the stealth paid its own prefund (no paymaster, nobody funded it); unused prefund 0.000364607783177996 ETH is credited to the stealth's EntryPoint deposit
 R  replaying a used nonce: rejected by the EntryPoint
-paymaster signer: ops 1, failed 0, gas sponsored 0.000246096011269863 ETH (pre-postOp), fees collected 2.704163 tUSD, bad debt 0, EntryPoint deposit 0.999690212982490417 ETH
-paymaster open: ops 1, failed 0, gas sponsored 0.000243208047624303 ETH (pre-postOp), fees collected 2.845425 tUSD, bad debt 0, EntryPoint deposit 0.999691801813058537 ETH
+paymaster signer: ops 1, failed 0, gas sponsored 0.00024189982387 ETH (pre-postOp), fees collected 2.704643 tUSD, bad debt 0, EntryPoint deposit 0.99969438019398836 ETH
+paymaster open: ops 1, failed 0, gas sponsored 0.000238914796862385 ETH (pre-postOp), fees collected 2.845973 tUSD, bad debt 0, EntryPoint deposit 0.999696064896054576 ETH
 EXIT4337 ANVIL OK

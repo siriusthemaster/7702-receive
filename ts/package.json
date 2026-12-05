@@ -11,7 +11,10 @@
     "e2e": "tsx e2e/e2e.ts",
     "e2e:sepolia": "tsx e2e/sepolia.ts",
     "e2e:exit": "NETWORK=anvil tsx e2e/exit4337.ts",
-    "e2e:exit:sepolia": "NETWORK=sepolia tsx e2e/exit4337.ts"
+    "e2e:exit:sepolia": "NETWORK=sepolia tsx e2e/exit4337.ts",
+    "erc7562:replay": "tsx e2e/erc7562/replay-geth.ts",
+    "erc7562:local": "tsx e2e/erc7562/local-fixed.ts",
+    "pp:withdraw": "tsx e2e/pp-withdraw.ts"
   },
   "license": "MIT",
   "type": "module",
@@ -22,6 +25,7 @@
     "viem": "^2.58.10"
   },
   "devDependencies": {
+    "@0xbow/privacy-pools-core-sdk": "^0.1.15",
     "@types/node": "^26.6.11",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
