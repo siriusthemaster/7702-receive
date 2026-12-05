@@ -1,0 +1,115 @@
+{
+ "deployed": {
+  "StealthSweepAccount": "0xf4e801c29453f3a5511562efa0cc0b8a572d7391",
+  "SweepPaymaster (signer mode)": "0xfafa252ee2829a9d61100d9252706eb75f23bf14"
+ },
+ "txs": [
+  {
+   "label": "deploy StealthSweepAccount",
+   "hash": "0x9b08d835a6cdb29331753b93cc35799969bafd16e9efb78234948b5fb0183b71",
+   "status": "success",
+   "gasUsed": "5303055"
+  },
+  {
+   "label": "deploy SweepPaymaster (signer mode)",
+   "hash": "0xb1ea9e8040a53438b7d59416683a6e7a99301230ed6cd24866ac183ae1b80e03",
+   "status": "success",
+   "gasUsed": "15310347"
+  },
+  {
+   "label": "A': mint 100 tUSD to one-time address",
+   "hash": "0x16df0f071c34cfe9649d94cdf3a110050e13c087decdcbade38d7c8d1907f30e",
+   "status": "success",
+   "gasUsed": "140351"
+  },
+  {
+   "label": "A': ERC-5564 announce, schemeId 3",
+   "hash": "0x6adcacaa6523b17255730cb0a82fb7f20339ffc5b4a6418a5fcca28d020c32a0",
+   "status": "success",
+   "gasUsed": "105368"
+  },
+  {
+   "label": "paymaster EntryPoint deposit 0.000163 ETH (A' maxCost)",
+   "hash": "0x7e430b562c9d075a1ea03b1c9ca24713b24fdf7ec7092a484a8ee496a92fdd93",
+   "status": "success",
+   "gasUsed": "146543"
+  },
+  {
+   "label": "A': handleOps (type-4, 1 authorization)",
+   "hash": "0x073c68e353bde1452a682bb296a0a23da3128901db85407e60b6256b0a2588eb",
+   "status": "success",
+   "gasUsed": "797866"
+  },
+  {
+   "label": "C': send 0.000328 ETH to one-time address",
+   "hash": "0xfe67259856f782b589000606890facdfc6eba883bd53aa97b49607109ec53b3c",
+   "status": "success",
+   "gasUsed": "204600"
+  },
+  {
+   "label": "C': ERC-5564 announce, schemeId 3",
+   "hash": "0x264868b470a4cca32ba33e1c18df9322d1ad27b801ea80c9b95818fe47ee6cc2",
+   "status": "success",
+   "gasUsed": "105368"
+  },
+  {
+   "label": "C': handleOps (type-4, 1 authorization)",
+   "hash": "0x523516ef4e001f197db26d9429544d73d5f26caf722bd31a516597bf8d7fe193",
+   "status": "success",
+   "gasUsed": "537922"
+  },
+  {
+   "label": "ERC-5564 announce scheme 1 for PP withdrawal recipient",
+   "hash": "0x23a01e16d2c0b0b03f795a280fb7c0c90434a69774934ae588945a2832afdc4c",
+   "status": "success",
+   "gasUsed": "35736"
+  }
+ ],
+ "done": {
+  "pay-A'": {
+   "stealth": "0x0F6C1Ad9FB912d37EB7386869D756706BD824c37",
+   "block": "12277872"
+  },
+  "destA": "0x9Df9945b334637cA216FF70690a6101BAb7D1B71",
+  "deposit-A'": "163000000000000",
+  "exit-A'": {
+   "tx": "0x073c68e353bde1452a682bb296a0a23da3128901db85407e60b6256b0a2588eb",
+   "status": "success",
+   "txGas": "797866",
+   "opGas": "675490",
+   "actualGasCostWei": "945276653060",
+   "paymaster": "0xfaFA252eE2829A9d61100d9252706EB75f23bF14"
+  },
+  "fees-C'": {
+   "maxFeePerGas": "100000000",
+   "maxPriorityFeePerGas": "1000000",
+   "fund": "328000000000000"
+  },
+  "pay-C'": {
+   "stealth": "0x8359fdFd44D9D6fe7F47154450754B96795fD55C",
+   "block": "12277877"
+  },
+  "destC": "0xBB0F74ff1333Fb01Cc96d3F2D043b2d60C478F09",
+  "exit-C'": {
+   "tx": "0x523516ef4e001f197db26d9429544d73d5f26caf722bd31a516597bf8d7fe193",
+   "status": "success",
+   "txGas": "537922",
+   "opGas": "487507",
+   "actualGasCostWei": "668397447364",
+   "paymaster": "0x0000000000000000000000000000000000000000"
+  },
+  "announce-pp-withdraw": {
+   "recipient": "0xdaB66BA1Ef052109568537B14F9201b37E4213D5",
+   "schemeId": 1
+  },
+  "totals": {
+   "start": "49202176130563597",
+   "end": "48701921850275139",
+   "spent": "500254280288458",
+   "spentEth": "0.000500254280288458",
+   "paymasterDepositLeft": "162054723346940",
+   "paymasterStaked": false
+  }
+ },
+ "startBalance": "49202176130563597"
+}

@@ -212,6 +212,59 @@ code 2 while the ASP has not approved).
   block 12277701, 1,011,369 gas, paid by the relayer `0x696fe46495688fc9e99bad2daf2133b33de364ea`.
 - Result: the recipient holds 0.001282536099735702 ETH, which is 0.0012843341675703 minus the 14 bps relay
   fee. The note's nullifier is spent (`nullifierHashes` = true). The demo deployer spent 0 ETH on this step.
-- Not published: no ERC-5564 announcement for this recipient. The receiver knows the ephemeral key from the
-  local notes. A relayer-side stealth announcement is what the separate `privacy-pools` stealth-withdrawals
-  branch adds.
+- ERC-5564 announcement: published later in the same-day redeploy, scheme 1, for this recipient and the
+  0.001282536099735702 ETH it received. Tx
+  [0x23a01e16d2c0b0b03f795a280fb7c0c90434a69774934ae588945a2832afdc4c](https://sepolia.etherscan.io/tx/0x23a01e16d2c0b0b03f795a280fb7c0c90434a69774934ae588945a2832afdc4c)
+  (block 12277880, 35,736 gas). The ephemeral key is also in the git-ignored notes.
+
+## Redeploy of the fixed contracts, unstaked paymaster (5 Dec 2026)
+
+Sirius chose to redeploy the 44b1af7 contracts on Sepolia **without** a 1 ETH paymaster stake
+(the demo deployer had 0.049 ETH). Script: `ts/e2e/redeploy-sepolia.ts`
+(`CONFIRM_NETWORK=11155111 npm run e2e:redeploy:sepolia`). Public run record:
+`ts/e2e/redeploy-sepolia-state.json`.
+
+**The paymaster is unstaked.** Public ERC-4337 bundlers that enforce ERC-7562 will reject sponsored
+ops (EREP-050: unstaked paymaster returned a context; STO-010 on `strikes[sender]` and
+`balanceOf(sender)`). Self-paid ops have no paymaster and are accepted (op C already was, and C'
+below is). Sponsored A' was therefore submitted by calling `EntryPoint.handleOps` directly from the
+demo deployer, as a type-4 tx carrying the EIP-7702 authorization. To have public bundlers accept
+sponsored ops, stake 1 ETH for 1 day (`addStake(86400)`) — the eth-infinitism reference bundler's
+default minimum. That still needs about 0.958 ETH more on the deployer.
+
+### New addresses (EntryPoint v0.8 unchanged)
+
+| Contract | Address |
+| --- | --- |
+| StealthSweepAccount | [0xF4E801C29453f3a5511562Efa0Cc0b8a572d7391](https://sepolia.etherscan.io/address/0xF4E801C29453f3a5511562Efa0Cc0b8a572d7391) |
+| SweepPaymaster (signer mode, **unstaked**) | [0xfaFA252eE2829A9d61100d9252706EB75f23bF14](https://sepolia.etherscan.io/address/0xfaFA252eE2829A9d61100d9252706EB75f23bF14) |
+| TestUSD (reused) | [0x8091feebc7bde64d7328ec2df3271401cb9ea9ae](https://sepolia.etherscan.io/address/0x8091feebc7bde64d7328ec2df3271401cb9ea9ae) |
+| Paymaster signer | [0xC9cf412925e0D0064912BF1715160432975Da9cD](https://sepolia.etherscan.io/address/0xC9cf412925e0D0064912BF1715160432975Da9cD) |
+
+The previous (buggy) deployment remains on chain:
+StealthSweepAccount `0x1c31b8d76114f196be3c1cb76ebdbcc1cb9f701d`, SweepPaymaster
+`0x6bc0c098a27563c550c3fcfb47a8f38041a92b97`. Do not use those for new exits.
+
+### Transactions (all status 1, all from demo deployer 0xDAD6…Fd0e, chain 11155111)
+
+| Step | Tx | Block | Gas |
+| --- | --- | --- | --- |
+| Deploy StealthSweepAccount | [0x9b08d835…183b71](https://sepolia.etherscan.io/tx/0x9b08d835a6cdb29331753b93cc35799969bafd16e9efb78234948b5fb0183b71) | 12277869 | 5,303,055 |
+| Deploy SweepPaymaster | [0xb1ea9e80…b80e03](https://sepolia.etherscan.io/tx/0xb1ea9e8040a53438b7d59416683a6e7a99301230ed6cd24866ac183ae1b80e03) | 12277870 | 15,310,347 |
+| A': mint 100 tUSD to stealth [0x0F6C1Ad9…824c37](https://sepolia.etherscan.io/address/0x0F6C1Ad9FB912d37EB7386869D756706BD824c37) | [0x16df0f07…07f30e](https://sepolia.etherscan.io/tx/0x16df0f071c34cfe9649d94cdf3a110050e13c087decdcbade38d7c8d1907f30e) | 12277871 | 140,351 |
+| A': ERC-5564 announce, scheme 3 | [0x6adcacaa…0c32a0](https://sepolia.etherscan.io/tx/0x6adcacaa6523b17255730cb0a82fb7f20339ffc5b4a6418a5fcca28d020c32a0) | 12277872 | 105,368 |
+| Paymaster EntryPoint deposit 0.000163 ETH (exactly A' maxCost; not a stake) | [0x7e430b56…2fdd93](https://sepolia.etherscan.io/tx/0x7e430b562c9d075a1ea03b1c9ca24713b24fdf7ec7092a484a8ee496a92fdd93) | 12277874 | 146,543 |
+| **A' handleOps** (sponsored, type-4, 1 authorization). Op success, 675,490 gas. Dest [0x9Df9945b…b7D1B71](https://sepolia.etherscan.io/address/0x9Df9945b334637cA216FF70690a6101BAb7D1B71) holds 99.511 tUSD (0.489 tUSD fee pulled in postOp). | [0x073c68e3…2588eb](https://sepolia.etherscan.io/tx/0x073c68e353bde1452a682bb296a0a23da3128901db85407e60b6256b0a2588eb) | 12277875 | 797,866 |
+| C': send 0.000328 ETH to stealth [0x8359fdFd…95fD55C](https://sepolia.etherscan.io/address/0x8359fdFd44D9D6fe7F47154450754B96795fD55C) | [0xfe672598…c53b3c](https://sepolia.etherscan.io/tx/0xfe67259856f782b589000606890facdfc6eba883bd53aa97b49607109ec53b3c) | 12277876 | 204,600 |
+| C': ERC-5564 announce, scheme 3 | [0x264868b4…ee6cc2](https://sepolia.etherscan.io/tx/0x264868b470a4cca32ba33e1c18df9322d1ad27b801ea80c9b95818fe47ee6cc2) | 12277877 | 105,368 |
+| **C' handleOps** (self-paid, type-4, 1 authorization, no paymaster). Op success, 487,507 gas. Dest [0xBB0F74ff…478F09](https://sepolia.etherscan.io/address/0xBB0F74ff1333Fb01Cc96d3F2D043b2d60C478F09) holds 0.0002 ETH. | [0x523516ef…7fe193](https://sepolia.etherscan.io/tx/0x523516ef4e001f197db26d9429544d73d5f26caf722bd31a516597bf8d7fe193) | 12277878 | 537,922 |
+| ERC-5564 announce, scheme 1, for the earlier PP withdrawal recipient 0xdaB66BA1…4213D5 | [0x23a01e16…afdc4c](https://sepolia.etherscan.io/tx/0x23a01e16d2c0b0b03f795a280fb7c0c90434a69774934ae588945a2832afdc4c) | 12277880 | 35,736 |
+
+Both UserOperation events have `success = true`. Independently re-checked: every receipt `status = 0x1` on chain 11155111.
+
+### Cost
+
+Demo deployer started this run at 0.049202176130563597 ETH and ended at 0.048701921850275139 ETH.
+Balance drop: **0.000500254280288458 ETH**. Of that, 0.000162054723346940 ETH is still the paymaster's
+EntryPoint deposit (unstaked, withdrawable by the owner), and 0.0002 ETH sits at dest C'. Gas was cheap
+(~0.001 gwei); the rest is leftover C' prefund credited to that stealth's EntryPoint deposit.
