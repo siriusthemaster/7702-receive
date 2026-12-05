@@ -42,6 +42,7 @@ import {
   buildExit,
   bundle,
   oneTimeKeys,
+  SEPOLIA_GAS,
   paymasterAbi,
   payTo,
   scheme3Keys,
@@ -290,7 +291,9 @@ async function main() {
   async function runExit(tag: string, plan: ExitPlan, opts: { pm?: Address; erc7562?: boolean }) {
     if (state.done[`exit-${tag}`]) return state.done[`exit-${tag}`];
     const b = bundle([plan], depAddr);
-    const r = await send(`${tag}: handleOps (type-4, 1 authorization)`, () => dep.sendTransaction({ to: ep, data: b.data, authorizationList: b.authorizationList, gas: 2_500_000n }));
+    const nAuth = b.authorizationList.length;
+    const r = await send(`${tag}: handleOps (${nAuth ? `type-4, ${nAuth} authorization${nAuth === 1 ? "" : "s"}` : "already delegated"})`, () =>
+      dep.sendTransaction({ to: ep, data: b.data, ...(nAuth ? { authorizationList: b.authorizationList } : {}), gas: SEP ? 3_500_000n : 2_500_000n }));
     const ev = opResult(r, ep);
     assert.equal(ev.success, true, `${tag}: op reverted`);
     assert.equal(ev.userOpHash, plan.userOpHash, "local v0.8 userOpHash = EntryPoint's");
@@ -325,7 +328,7 @@ async function main() {
       client: pub, chainId, entryPoint: ep, accountImpl: acct, oneTimeKey: key(payA.stealth).oneTimeKey,
       to: destA, tokens: [token], sweepEth: false,
       paymaster: { address: pmA, feeToken: token, validUntil: pmA === pmSigned ? Math.floor(Date.now() / 1000) + 900 : undefined, signer: pmA === pmSigned ? sign : undefined },
-      ...f,
+      ...f, gas: SEP ? SEPOLIA_GAS : undefined,
     });
     summary.A = await runExit("A", planA, { pm: pmA, erc7562: true });
     const got = await bal(token, destA);
@@ -344,7 +347,7 @@ async function main() {
       client: pub, chainId, entryPoint: ep, accountImpl: acct, oneTimeKey: key(payB.stealth).oneTimeKey,
       to: destB, tokens: [token], sweepEth: false,
       paymaster: { address: pmSigned, feeToken: token, validUntil: Math.floor(Date.now() / 1000) + 900, signer: sign },
-      ...f,
+      ...f, gas: SEP ? SEPOLIA_GAS : undefined,
     });
     summary.B = await runExit("B", planB, { pm: pmSigned, erc7562: true });
     const got = await bal(token, destB);
@@ -373,7 +376,7 @@ async function main() {
     }
     const planC = await buildExit({
       client: pub, chainId, entryPoint: ep, accountImpl: acct, oneTimeKey: kC, to, tokens: [], sweepEth: true, sink, ...f,
-      gas: { verification: 120_000n, call: SEP ? 1_500_000n : 200_000n, preVerification: 60_000n, pmVerification: 0n, pmPostOp: 0n },
+      gas: { verification: SEP ? 250_000n : 120_000n, call: SEP ? 2_000_000n : 200_000n, preVerification: SEP ? 80_000n : 60_000n, pmVerification: 0n, pmPostOp: 0n },
     });
     const out = (await runExit("C", planC, { erc7562: false })) as Record<string, string>;
     summary.C = out;
@@ -408,7 +411,7 @@ async function main() {
     const planR = await buildExit({ client: pub, chainId, entryPoint: ep, accountImpl: acct, oneTimeKey: key(payA.stealth).oneTimeKey, to: destA, tokens: [token], sweepEth: false, paymaster: { address: pmA, feeToken: token }, ...f });
     planR.op.nonce = 0n; // already used
     const b = bundle([planR], depAddr);
-    await assert.rejects(pub.call({ account: depAddr, to: ep, data: b.data, authorizationList: b.authorizationList, gas: 2_000_000n }), /AA25|AA24|FailedOp/);
+    await assert.rejects(pub.call({ account: depAddr, to: ep, data: b.data, ...(b.authorizationList.length ? { authorizationList: b.authorizationList } : {}), gas: 2_000_000n }), /AA25|AA24|FailedOp/);
     log("R  replaying a used nonce: rejected by the EntryPoint");
   }
 

@@ -67,16 +67,63 @@ Gas on Sepolia is much higher than on anvil for account creation and state write
 - Privacy Pools withdrawal: needs a real ZK proof and an ASP-approved root. Only the deposit was run. Note secrets are in the secrets dir, not here.
 - `sepolia-state.json` holds public data only. Keys are in `/home/box/.secrets/sepolia-7702-keys.json` (mode 600).
 
-## Gasless exit run (`ts/e2e/exit4337.ts`): waiting for funding
+## Gasless exit run (`ts/e2e/exit4337.ts`): completed 5 Dec 2026
 
-Second Sepolia script, for the 7702 + ERC-4337 exit (StealthSweepAccount + hardened SweepPaymaster). It deploys
-StealthSweepAccount and a signer-mode SweepPaymaster against the canonical EntryPoint v0.8, reuses TestUSD,
-PrivateReceiveModule and PrivacyPoolsSink from the table above, then runs: A scheme 3 token exit via the
-paymaster to a fresh address, B scheme 1 token exit via the paymaster, C scheme 3 ETH exit (self-paid prefund)
-into the real 0xbow ETH pool. It uses only a fresh demo key from the git-ignored `ts/e2e/.demo-keys.json`,
-with a hard budget of 0.012 ETH. The deployer `0xDAD6bDc890953058b5B58838eeE1C81ecC25Fd0e` holds 0 ETH, so the
-script stops with `NEEDS FUNDING` before sending anything. The SweepPaymaster deployed in run 1 above is the
-old, unhardened version.
+Script: `ts/e2e/exit4337.ts` (resumable, state in `exit4337-sepolia-state.json`, logs `exit4337-sepolia-run-*.log`).
+Demo deployer [0xDAD6bDc890953058b5B58838eeE1C81ecC25Fd0e](https://sepolia.etherscan.io/address/0xDAD6bDc890953058b5B58838eeE1C81ecC25Fd0e), funded from a faucet with 0.0525 ETH.
+Hard budget 0.012 ETH. Actual spend 0.003297823869436403 ETH. Keys in git-ignored `ts/e2e/.demo-keys.json` (mode 600). Test ETH only. Not audited.
+RPC: `https://ethereum-sepolia-rpc.publicnode.com`. `~/.secrets/sepolia.env` was not used.
+
+Run 1 (19:35-19:38 Europe/Bratislava, UTC+1) deployed the contracts, paid and announced the three stealth payments, then reverted on the first `handleOps` (A): `AA23`, `TransferFailed` on TestUSD, because `validateUserOp` ran out of gas during `approve` (verification limit was 120k, the approve alone exceeded 108k on Sepolia). The type-4 authorization still applied, so stealth A stayed delegated to StealthSweepAccount with 100 tUSD untouched. Verification / call / paymaster gas limits were then raised (`SEPOLIA_GAS`) and already-delegated senders skip a new authorization (viem rejects an empty list).
+
+Run 2 (19:40-19:41 Europe/Bratislava, UTC+1) resumed and completed: A (already delegated), B (scheme 1, type-4), C (scheme 3 ETH, self-paid prefund, into the real 0xbow ETH pool). All three UserOperations succeeded. Paymaster (signer mode): 2 ops, 0 failed, 0.2 tUSD fees collected, no bad debt.
+
+### Deployed (this run)
+
+| Contract | Address |
+| --- | --- |
+| StealthSweepAccount | [0x1c31b8d76114f196be3c1cb76ebdbcc1cb9f701d](https://sepolia.etherscan.io/address/0x1c31b8d76114f196be3c1cb76ebdbcc1cb9f701d) |
+| SweepPaymaster (hardened, signer mode) | [0x6bc0c098a27563c550c3fcfb47a8f38041a92b97](https://sepolia.etherscan.io/address/0x6bc0c098a27563c550c3fcfb47a8f38041a92b97) |
+
+Reused from the earlier run: TestUSD `0x8091feebc7bde64d7328ec2df3271401cb9ea9ae`, PrivacyPoolsSink `0xc7de5dcf2a097a71897bbe34a8938ef8d04f77cd`, EntryPoint v0.8 `0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108`, 0xbow Privacy Pools Entrypoint `0x34A2068192b1297f2a7f85D7D8CdE66F8F0921cB`, ETH pool `0x644d5A2554d36e27509254F32ccfeBe8cd58861f`.
+
+### Transactions
+
+| Step | Gas | Tx |
+| --- | --- | --- |
+| deploy StealthSweepAccount | 5,292,341 | [0xba592a02...](https://sepolia.etherscan.io/tx/0xba592a02485b0257151be8ffc3b6fbeb18039939954300a668372b6188921bc5) |
+| deploy SweepPaymaster (signer mode) | 15,130,951 | [0x8112538b...](https://sepolia.etherscan.io/tx/0x8112538b5f488ab8ed4b67e667e9997d178e51c12b8077dc19c08a9abc237caa) |
+| paymaster EntryPoint deposit 0.002 ETH | 146,521 | [0x74b50532...](https://sepolia.etherscan.io/tx/0x74b5053249f1f74dfb4727f474aee68ce5abc800168604cbacc0bd2f5c0ca621) |
+| A: mint 100 tUSD to scheme 3 one-time address | 140,351 | [0x1e1b771e...](https://sepolia.etherscan.io/tx/0x1e1b771e32c09998b89799f4689fe3a4082a1c0308f8b795caab1bf34720c0e9) |
+| A: ERC-5564 announce, schemeId 3 | 105,368 | [0x313791e4...](https://sepolia.etherscan.io/tx/0x313791e44f170aeb422ced23bd02dbfe4bbe2411e4e4ec95d93005ae1312a6bd) |
+| B: mint 40 tUSD to scheme 1 one-time address | 140,351 | [0x9860be42...](https://sepolia.etherscan.io/tx/0x9860be423e88e466c905f7f200fce52dcc0caea8422ac655fb7ff1656d8788b2) |
+| B: ERC-5564 announce, schemeId 1 | 35,736 | [0x25ba181e...](https://sepolia.etherscan.io/tx/0x25ba181e20bb6de79017c81eb6bc31a2da1b600e180be7c3c0421e1fad58bc2a) |
+| C: send 0.0013 ETH to scheme 3 one-time address | 204,600 | [0x32e508c0...](https://sepolia.etherscan.io/tx/0x32e508c062af566ecc0363d3c06f17165a435dcfceebb1e00337958e87edce86) |
+| C: ERC-5564 announce, schemeId 3 | 105,368 | [0x805a696d...](https://sepolia.etherscan.io/tx/0x805a696df7942c3d96e44632c13edc29026bf80796200a3216c01c27f80a866a) |
+| (failed) A handleOps, AA23 OOG in approve (120k verification) | 389,092 | [0xc29c05c1...](https://sepolia.etherscan.io/tx/0xc29c05c1f74d87d710c7177b9d0c856ccb13fb85728f672ac2f4ddfbacbfc856) |
+| A handleOps: scheme 3 token exit via paymaster to a fresh address (already delegated) | 565,845 | [0xf0f6d3df...](https://sepolia.etherscan.io/tx/0xf0f6d3df4fa49f9209bd2baefe04dd50ae5ef6d11df0b9885e7163fad60df606) |
+| B handleOps: scheme 1 token exit via signer-mode paymaster to a fresh address | 602,723 | [0xd157e585...](https://sepolia.etherscan.io/tx/0xd157e5854a131e5eb5fde5720d15e305569dc24bec316c8676d4d64574ca5c75) |
+| C handleOps: scheme 3 ETH self-paid exit into PrivacyPoolsSink / 0xbow ETH pool | 1,497,293 | [0x0501594b...](https://sepolia.etherscan.io/tx/0x0501594b0e4e69848db78496262de3a2e5d72e27b206df8535552133d9fd451e) |
+
+On-chain outcomes, re-read after the run:
+
+- Fresh dest A [0xd7e473F19a3CC24F41cF906E72E7392fDBb1185b](https://sepolia.etherscan.io/address/0xd7e473F19a3CC24F41cF906E72E7392fDBb1185b) holds 99.9 tUSD (100 minus the 0.1 tUSD paymaster fee). Stealth A holds 0 tUSD and 0 ETH.
+- Fresh dest B [0x76A58CD698E4c9bB141c1b9206eb4147485E1764](https://sepolia.etherscan.io/address/0x76A58CD698E4c9bB141c1b9206eb4147485E1764) holds 39.9 tUSD. Stealth B holds 0.
+- Privacy Pools deposit: 0.0012843341675703 ETH (after the 1% vetting fee) from clone [0x92884008855eCc4e250F7a2e8B1b9c39C8E13aF3](https://sepolia.etherscan.io/address/0x92884008855eCc4e250F7a2e8B1b9c39C8E13aF3). The commitment matched the wallet's (nullifier, secret). Stealth C holds 0 ETH; the clone holds 0.
+- No ETH was ever sent to the token-only stealth addresses A and B.
+
+### Gas per sweep (successful `handleOps` tx)
+
+| Flow | Sepolia gas | Anvil (same script) |
+| --- | --- | --- |
+| Scheme 3 token, paymaster, already delegated | 565,845 | 223k |
+| Scheme 1 token, signer-mode paymaster, with 7702 authorization | 602,723 | 231k |
+| Scheme 3 ETH, self-paid, into the real Privacy Pools ETH pool | 1,497,293 | 161k (fresh address, no pool) |
+
+### Not covered
+
+- ERC-7562 trace check: the public RPC has no `debug_traceTransaction`.
+- Privacy Pools withdrawal: needs a real ZK proof and an ASP-approved root. Only the deposit was run. Note secrets are in git-ignored `ts/e2e/.demo-sepolia-notes.json`, not here.
 
 ```
 NETWORK=sepolia CONFIRM_NETWORK=11155111 SEPOLIA_RPC_URL=... npm run e2e:exit:sepolia

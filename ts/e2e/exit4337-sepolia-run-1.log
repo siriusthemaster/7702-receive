@@ -1,0 +1,19 @@
+
+> @ephmoney/private-receive-7702@0.0.1 e2e:exit:sepolia
+> NETWORK=sepolia tsx e2e/exit4337.ts
+
+demo deployer 0xDAD6bDc890953058b5B58838eeE1C81ecC25Fd0e: 0.0525 ETH
+ok  deploy StealthSweepAccount | gas 5292341 | https://sepolia.etherscan.io/tx/0xba592a02485b0257151be8ffc3b6fbeb18039939954300a668372b6188921bc5
+ok  deploy SweepPaymaster (signer mode) | gas 15130951 | https://sepolia.etherscan.io/tx/0x8112538b5f488ab8ed4b67e667e9997d178e51c12b8077dc19c08a9abc237caa
+ok  paymaster (signer) EntryPoint deposit 0.002 ETH | gas 146521 | https://sepolia.etherscan.io/tx/0x74b5053249f1f74dfb4727f474aee68ce5abc800168604cbacc0bd2f5c0ca621
+EntryPoint v0.8 0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108 | StealthSweepAccount 0x1c31b8d76114f196be3c1cb76ebdbcc1cb9f701d | SweepPaymaster signer-mode 0x6bc0c098a27563c550c3fcfb47a8f38041a92b97
+recipient: ERC-8441 scheme 3 meta-address 1250 bytes (ML-KEM-768 + secp256k1), scheme 1 meta-address 66 bytes
+ok  A (scheme 3, token): mint 100 tUSD to one-time address | gas 140351 | https://sepolia.etherscan.io/tx/0x1e1b771e32c09998b89799f4689fe3a4082a1c0308f8b795caab1bf34720c0e9
+ok  A (scheme 3, token): ERC-5564 announce, schemeId 3 | gas 105368 | https://sepolia.etherscan.io/tx/0x313791e44f170aeb422ced23bd02dbfe4bbe2411e4e4ec95d93005ae1312a6bd
+ok  B (scheme 1, token): mint 40 tUSD to one-time address | gas 140351 | https://sepolia.etherscan.io/tx/0x9860be423e88e466c905f7f200fce52dcc0caea8422ac655fb7ff1656d8788b2
+ok  B (scheme 1, token): ERC-5564 announce, schemeId 1 | gas 35736 | https://sepolia.etherscan.io/tx/0x25ba181e20bb6de79017c81eb6bc31a2da1b600e180be7c3c0421e1fad58bc2a
+ok  C (scheme 3, ETH): send 0.0013 ETH to one-time address | gas 204600 | https://sepolia.etherscan.io/tx/0x32e508c062af566ecc0363d3c06f17165a435dcfceebb1e00337958e87edce86
+ok  C (scheme 3, ETH): ERC-5564 announce, schemeId 3 | gas 105368 | https://sepolia.etherscan.io/tx/0x805a696df7942c3d96e44632c13edc29026bf80796200a3216c01c27f80a866a
+scan: 3 payments matched (scheme 3, 1, 3); every one-time key re-derived and checked against its address
+FAIL A: handleOps (type-4, 1 authorization) | gas 389092 | https://sepolia.etherscan.io/tx/0xc29c05c1f74d87d710c7177b9d0c856ccb13fb85728f672ac2f4ddfbacbfc856
+A: handleOps (type-4, 1 authorization) reverted

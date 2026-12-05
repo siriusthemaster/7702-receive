@@ -115,9 +115,13 @@ export function oneTimeKeys(
 
 // ------------------------------------------------------------------ 2. 7702 authorization
 
-/** The one-time key points its EOA at StealthSweepAccount. Nonce = the EOA's tx count (0 for a fresh address). */
-export async function signExitAuthorization(p: { client: PublicClient; oneTimeKey: Hex; chainId: number; accountImpl: Address }): Promise<SignedAuthorization> {
+/** The one-time key points its EOA at StealthSweepAccount. Nonce = the EOA's tx count (0 for a fresh address).
+ *  Returns undefined if the address is already delegated to `accountImpl` (e.g. after a reverted handleOps
+ *  that still applied the type-4 authorization). */
+export async function signExitAuthorization(p: { client: PublicClient; oneTimeKey: Hex; chainId: number; accountImpl: Address }): Promise<SignedAuthorization | undefined> {
   const addr = privateKeyToAccount(p.oneTimeKey).address;
+  const code = await p.client.getCode({ address: addr });
+  if ((code ?? "0x").toLowerCase() === concat(["0xef0100", p.accountImpl]).toLowerCase()) return undefined;
   const nonce = await p.client.getTransactionCount({ address: addr, blockTag: "pending" });
   return signAuthorization({ privateKey: p.oneTimeKey, chainId: p.chainId, address: p.accountImpl, nonce });
 }
@@ -128,6 +132,8 @@ const two128 = (hi: bigint, lo: bigint) => pad(toHex((hi << 128n) | lo), { size:
 
 export type Gas = { verification: bigint; call: bigint; preVerification: bigint; pmVerification: bigint; pmPostOp: bigint };
 export const DEFAULT_GAS: Gas = { verification: 120_000n, call: 250_000n, preVerification: 60_000n, pmVerification: 60_000n, pmPostOp: 80_000n };
+/** Sepolia storage writes are much more expensive than on anvil (a first approve exceeded 108k, OOG at the 120k default). */
+export const SEPOLIA_GAS: Gas = { verification: 400_000n, call: 800_000n, preVerification: 80_000n, pmVerification: 200_000n, pmPostOp: 150_000n };
 
 export function maxCost(g: Gas, maxFeePerGas: bigint, withPaymaster: boolean): bigint {
   return (g.verification + g.call + g.preVerification + (withPaymaster ? g.pmVerification + g.pmPostOp : 0n)) * maxFeePerGas;
@@ -182,7 +188,7 @@ function _hashWithOverride(op: PackedUserOperation, ep: Address, chainId: number
   return keccak256(concat(["0x1901", domainSep, structHash]));
 }
 
-export type ExitPlan = { op: PackedUserOperation; authorization: SignedAuthorization; userOpHash: Hex; maxCost: bigint; fee: bigint };
+export type ExitPlan = { op: PackedUserOperation; authorization?: SignedAuthorization; userOpHash: Hex; maxCost: bigint; fee: bigint };
 
 /**
  * Build and sign the whole exit: 7702 authorization + UserOperation, both signed by the one-time key.
@@ -247,6 +253,6 @@ export async function buildExit(p: {
 export function bundle(plans: ExitPlan[], beneficiary: Address) {
   return {
     data: encodeFunctionData({ abi: entryPointAbi, functionName: "handleOps", args: [plans.map((x) => x.op), beneficiary] }),
-    authorizationList: plans.map((x) => x.authorization),
+    authorizationList: plans.map((x) => x.authorization).filter((a): a is SignedAuthorization => a !== undefined),
   };
 }

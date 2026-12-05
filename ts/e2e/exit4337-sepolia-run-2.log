@@ -1,0 +1,16 @@
+
+> @ephmoney/private-receive-7702@0.0.1 e2e:exit:sepolia
+> NETWORK=sepolia tsx e2e/exit4337.ts
+
+demo deployer 0xDAD6bDc890953058b5B58838eeE1C81ecC25Fd0e: 0.049199515176199477 ETH
+EntryPoint v0.8 0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108 | StealthSweepAccount 0x1c31b8d76114f196be3c1cb76ebdbcc1cb9f701d | SweepPaymaster signer-mode 0x6bc0c098a27563c550c3fcfb47a8f38041a92b97
+recipient: ERC-8441 scheme 3 meta-address 1250 bytes (ML-KEM-768 + secp256k1), scheme 1 meta-address 66 bytes
+scan: 3 payments matched (scheme 3, 1, 3); every one-time key re-derived and checked against its address
+ok  A: handleOps (already delegated) | gas 565845 | https://sepolia.etherscan.io/tx/0xf0f6d3df4fa49f9209bd2baefe04dd50ae5ef6d11df0b9885e7163fad60df606
+A  scheme 3 -> fresh 0xd7e473F19a3CC24F41cF906E72E7392fDBb1185b: 99.9 tUSD, paymaster fee 0.1 tUSD pulled in postOp, stealth ETH balance 0 throughout
+ok  B: handleOps (type-4, 1 authorization) | gas 602723 | https://sepolia.etherscan.io/tx/0xd157e5854a131e5eb5fde5720d15e305569dc24bec316c8676d4d64574ca5c75
+B  scheme 1 -> fresh 0x76A58CD698E4c9bB141c1b9206eb4147485E1764: 39.9 tUSD via signer-mode paymaster (sponsor co-signed, 15 min window)
+ok  C: handleOps (type-4, 1 authorization) | gas 1497293 | https://sepolia.etherscan.io/tx/0x0501594b0e4e69848db78496262de3a2e5d72e27b206df8535552133d9fd451e
+C  scheme 3 ETH -> PrivacyPoolsSink clone 0x92884008855eCc4e250F7a2e8B1b9c39C8E13aF3 -> real 0xbow pool: deposited 0.0012843341675703 ETH, commitment recomputed from the wallet's note
+paymaster signer: ops 2, failed 0, gas sponsored 0.000001168353683332 ETH (pre-postOp), fees collected 0.2 tUSD, bad debt 0, EntryPoint deposit 0.00199875930103093 ETH
+EXIT4337 SEPOLIA OK
