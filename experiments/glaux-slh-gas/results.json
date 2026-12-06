@@ -1,0 +1,99 @@
+{
+  "fork_block": 12281747,
+  "chain_id": 31337,
+  "verifier_runtime_bytes": 2058,
+  "verifier_runtime_keccak": "0xe12f569992d5fe0c2c122e12f661ee1af45c14df882f3c4f37258f42b4207039",
+  "verifyPure": {
+    "own_key_valid": {
+      "call_ok": "true",
+      "returns_true": true,
+      "execution_gas": 850795,
+      "estimate_gas": 994976,
+      "tx_gas_used": 994976,
+      "tx_status": "0x1",
+      "calldata": {
+        "bytes": 8196,
+        "zero": 285,
+        "nonzero": 7911,
+        "standard_calldata_gas": 127716,
+        "floor_calldata_gas_incl_21000": 340290
+      }
+    },
+    "own_key_wrong_message": {
+      "call_ok": "true",
+      "returns_true": false,
+      "execution_gas": 846050,
+      "estimate_gas": 990231,
+      "tx_gas_used": 990231,
+      "tx_status": "0x1",
+      "calldata": {
+        "bytes": 8196,
+        "zero": 285,
+        "nonzero": 7911,
+        "standard_calldata_gas": 127716,
+        "floor_calldata_gas_incl_21000": 340290
+      }
+    },
+    "acvp_pos_k0_d0_det_valid": {
+      "call_ok": "true",
+      "returns_true": true,
+      "execution_gas": 811945,
+      "estimate_gas": 956090,
+      "tx_gas_used": 956090,
+      "tx_status": "0x1",
+      "calldata": {
+        "bytes": 8196,
+        "zero": 288,
+        "nonzero": 7908,
+        "standard_calldata_gas": 127680,
+        "floor_calldata_gas_incl_21000": 340200
+      }
+    }
+  },
+  "verifyPure_valid_execution_gas_12_digests": {
+    "min": 797210,
+    "median": 855760,
+    "max": 870475,
+    "all": [
+      797210,
+      811825,
+      831335,
+      836300,
+      845900,
+      850745,
+      855760,
+      865430,
+      865440,
+      865480,
+      870325,
+      870475
+    ]
+  },
+  "delegation_setup_tx_gas_used": 56442,
+  "pqSweep": {
+    "tx_gas_used": 1016297,
+    "estimate_gas": 1016781,
+    "tx_status": "0x1",
+    "eth_moved_wei": 999998844833870824,
+    "calldata": {
+      "bytes": 8068,
+      "zero": 196,
+      "nonzero": 7872,
+      "standard_calldata_gas": 126736,
+      "floor_calldata_gas_incl_21000": 337840
+    },
+    "replay_reverts": true
+  },
+  "ecdsaSweep_baseline": {
+    "tx_gas_used": 42583,
+    "tx_status": "0x1",
+    "calldata": {
+      "bytes": 132,
+      "zero": 61,
+      "nonzero": 71,
+      "standard_calldata_gas": 1380,
+      "floor_calldata_gas_incl_21000": 24450
+    }
+  },
+  "note": "pqSweep and ecdsaSweep run the same code except the authorization check."
+}

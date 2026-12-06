@@ -1,0 +1,9 @@
+# Same compiler settings as glaux v0.1.1 (legacy pipeline, no viaIR) so the verifier bytecode matches its codehash.lock.
+[profile.default]
+src = "src"
+out = "out"
+solc_version = "0.8.28"
+evm_version = "prague"
+optimizer = true
+optimizer_runs = 10000
+bytecode_hash = "none"
