@@ -1,0 +1,16 @@
+# Local only. Tests run against an anvil-style Sepolia fork (forge --fork-url) or a local anvil fork of Sepolia.
+# Same compiler settings as glaux v0.1.1 (legacy pipeline, optimizer 10000, prague) so the verifier bytecode
+# matches glaux's codehash.lock.
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+libs = ["../../contracts/lib"]
+solc_version = "0.8.28"
+evm_version = "prague"
+optimizer = true
+optimizer_runs = 10000
+bytecode_hash = "none"
+ffi = true # script/slh.py (SLH-DSA keygen and signing) and script/fixture.ts (erc8441-ts scheme 3 payment)
+fs_permissions = [{ access = "read", path = "./" }]
+gas_limit = "18446744073709551615"

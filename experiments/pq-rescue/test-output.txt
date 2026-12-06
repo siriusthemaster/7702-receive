@@ -1,0 +1,31 @@
+Compiling 1 files with Solc 0.8.28
+Solc 0.8.28 finished in 1.59s
+Compiler run successful!
+Ran 9 tests for test/PqRescue.t.sol:PqRescueTest
+[PASS] test_attacker_ownPqKey_rejected() (gas: 577231)
+Logs:
+[PASS] test_attacker_rebindToOwnEntry_getsEmptyVault() (gas: 617071)
+Logs:
+[PASS] test_attacker_withRecipientEcdsaKey_cannotReplaceEntry() (gas: 1753166)
+Logs:
+[PASS] test_canary_numsHasNoKnownKey_andRejectsForgery() (gas: 59273)
+Logs:
+  canary NUMS address 0x0A6AAe370C75e1c8460Dd7a117AA0C0c74d3B3FD
+[PASS] test_ecdsaSweep_baselineBeforeBreak() (gas: 315402)
+Logs:
+  gas ecdsaSweep ETH+USDC (exec) 152496
+[PASS] test_entryRegisteredAfterBreak_rejected() (gas: 612160)
+Logs:
+[PASS] test_pqRescue_holderOfOnlyPqKeySweepsEthAndUsdc() (gas: 2346932)
+Logs:
+  gas deploy+init vault (clone) 130596
+  gas pqSweep ETH+USDC (exec, excl. 21k and calldata) 1156757
+  pqSweep calldata bytes 8228
+  pqSweep calldata gas (EIP-2028) 128468
+  pqSweep EIP-7623 floor incl 21000 342170
+[PASS] test_pqSignature_boundToDestination_andNotReplayable() (gas: 3294898)
+Logs:
+[PASS] test_vaultInitOnlyByFactory_andDeployIsIdempotent() (gas: 206469)
+Logs:
+Suite result: ok. 9 passed; 0 failed; 0 skipped; finished in 14.16s (21.91s CPU time)
+Ran 1 test suite in 14.17s (14.16s CPU time): 9 tests passed, 0 failed, 0 skipped (9 total tests)
