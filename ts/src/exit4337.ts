@@ -22,7 +22,7 @@ import {
 import { privateKeyToAccount, signAuthorization } from "viem/accounts";
 import { checkAnnouncement, deriveStealthAddress, stealthPrivateKey, type StealthKeys } from "./stealth.js";
 import { entryPointAbi, type PackedUserOperation } from "./aa.js";
-import * as s3 from "../../../../t876/erc8441-ts/src/index.ts";
+import * as s3 from "erc8441-ts";
 
 export const ENTRYPOINT_V08 = "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108" as Address;
 export const ZERO = "0x0000000000000000000000000000000000000000" as Address;

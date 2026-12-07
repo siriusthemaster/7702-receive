@@ -37,7 +37,7 @@ import {
   scheme3Keys,
   type ExitPlan,
 } from "../src/exit4337.js";
-import * as s3 from "../../../../t876/erc8441-ts/src/index.ts";
+import * as s3 from "erc8441-ts";
 
 if (process.env.CONFIRM_NETWORK !== "11155111") throw new Error("set CONFIRM_NETWORK=11155111");
 const RPC = process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com";

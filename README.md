@@ -152,7 +152,7 @@ Clone code size is 137 bytes (45-byte proxy plus 92 bytes of immutable args) aga
 
 ```
 ./scripts/vendor.sh                              # clones pinned Kernel v4, EntryPoint v0.8.0, solady, OZ into contracts/lib
-./scripts/vendor-pp.sh                           # copies Privacy Pools deps from /workspace/vit/privacy-pools (read only)
+./scripts/vendor.sh                               # clones Solidity libs and installs pinned pp-deps from npm
 cd contracts && forge build && forge test        # 76 tests (Kernel + EntryPoint via-ir; RealProof uses ffi + the local privacy-pools helpers)
 cd ../ts && npm install && npm test              # 20 tests: SDK digest cross-check, ERC-7562 checker, scheme 1/3 exit client
 npm run e2e:exit                                 # gasless 7702 + 4337 exit on anvil (scheme 3 and 1, paymaster and self-paid)
