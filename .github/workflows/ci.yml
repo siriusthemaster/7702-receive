@@ -1,0 +1,33 @@
+name: ci
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - name: Vendor Solidity deps
+        run: bash scripts/vendor.sh
+      - name: Format check against the SDK sweep contract
+        run: bash scripts/check-sweep-format.sh
+        continue-on-error: true
+      - name: Probe and unit tests (no Privacy Pools ffi)
+        working-directory: contracts
+        run: forge test --no-match-path 'test/pp/**' -vv
+  typescript:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+        env:
+          SKIP_LIVE: "1"

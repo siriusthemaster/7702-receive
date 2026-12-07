@@ -111,7 +111,20 @@ contract StealthSweep7702 {
         if (v < 27) v += 27;
         if (uint256(ss) > HALF_N) revert BadSignature();
         address got = ecrecover(digest, v, r, ss);
-        if (got == address(0) || got != address(this)) revert BadSignature();
+        // EIP-8151 direction: reject once this account has raw code that is not a 7702 designator.
+        if (got == address(0) || got != address(this) || !_ecdsaCodeOk(got)) revert BadSignature();
+    }
+
+    /// @dev True when raw code is empty or exactly `0xef0100 || delegate` (EIP-7702). Does not follow the delegate.
+    function _ecdsaCodeOk(address a) private view returns (bool) {
+        bytes memory c = a.code;
+        if (c.length == 0) return true;
+        if (c.length != 23) return false;
+        bytes32 w;
+        assembly {
+            w := mload(add(c, 32))
+        }
+        return bytes3(w) == 0xef0100;
     }
 
     function _transfer(address token, address to, uint256 amount) private {

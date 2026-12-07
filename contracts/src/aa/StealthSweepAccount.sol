@@ -119,7 +119,19 @@ contract StealthSweepAccount is IAccount {
         if (v < 27) v += 27;
         if (uint256(s) > HALF_N) return false;
         address got = ecrecover(h, v, r, s);
-        return got != address(0) && got == address(this);
+        // EIP-8151 direction: the one-time key is accepted only while this account's raw code is empty or a 7702 designator.
+        return got != address(0) && got == address(this) && _ecdsaCodeOk(got);
+    }
+
+    function _ecdsaCodeOk(address a) private view returns (bool) {
+        bytes memory c = a.code;
+        if (c.length == 0) return true;
+        if (c.length != 23) return false;
+        bytes32 w;
+        assembly {
+            w := mload(add(c, 32))
+        }
+        return bytes3(w) == 0xef0100;
     }
 
     function _call(address token, bytes memory data) private {

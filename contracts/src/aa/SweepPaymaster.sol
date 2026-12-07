@@ -98,6 +98,8 @@ contract SweepPaymaster is BasePaymaster {
     uint256 public immutable MAX_TOKENS;
     uint256 public immutable MAX_STRIKES;
     address public immutable SIGNER;
+    /// @notice Set by `revokeSigner` once SIGNER has non-7702 code, so validation never does EXTCODESIZE on a bare EOA (ERC-7562 OP-041).
+    bool public signerRevoked;
 
     mapping(address sender => uint256) public strikes;
     Totals public totals;
@@ -114,6 +116,9 @@ contract SweepPaymaster is BasePaymaster {
     error BadPaymasterData();
     error ExceedsCollected();
     error CallGasTooLow();
+    error NoSigner();
+    error SignerStillEcdsa();
+    error SignerAlreadyRevoked();
 
     constructor(IEntryPoint ep, Config memory c) BasePaymaster(ep) {
         MODULE = c.module;
@@ -194,7 +199,7 @@ contract SweepPaymaster is BasePaymaster {
         if (SIGNER != address(0)) {
             bytes32 h = getHash(op, feeToken, fee, validUntil, validAfter);
             h = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", h));
-            sigFailed = _recover(h, d[PM_DATA + FIXED_DATA:]) != SIGNER;
+            sigFailed = signerRevoked || _recover(h, d[PM_DATA + FIXED_DATA:]) != SIGNER;
         }
         return (abi.encode(op.sender, mode, fee), _packValidationData(sigFailed, validUntil, validAfter));
     }
@@ -274,6 +279,26 @@ contract SweepPaymaster is BasePaymaster {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /// @notice Lock the ECDSA sponsor path once SIGNER has raw code that is not a 7702 designator (EIP-8151).
+    ///         Callable by anyone. Not used during UserOp validation, so it cannot trip ERC-7562 OP-041.
+    function revokeSigner() external {
+        if (SIGNER == address(0)) revert NoSigner();
+        if (signerRevoked) revert SignerAlreadyRevoked();
+        if (_ecdsaCodeOk(SIGNER)) revert SignerStillEcdsa();
+        signerRevoked = true;
+    }
+
+    function _ecdsaCodeOk(address a) private view returns (bool) {
+        bytes memory c = a.code;
+        if (c.length == 0) return true;
+        if (c.length != 23) return false;
+        bytes32 w;
+        assembly {
+            w := mload(add(c, 32))
+        }
+        return bytes3(w) == 0xef0100;
+    }
 
     function _delegatesTo(address a, address impl) private view returns (bool) {
         if (a.code.length != 23) return false;
