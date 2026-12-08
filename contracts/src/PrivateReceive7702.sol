@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {StealthSweepCore, IERC6538Registry} from "./StealthSweepCore.sol";
+import {IPostQuantumAccount, IERC165Facts} from "./facts/IPostQuantumAccount.sol";
 
 /// @title PrivateReceive7702
 /// @notice Minimal EIP-7702 delegate for a user's main EOA. Gives the EOA an ERC-6538 stealth
@@ -10,7 +11,12 @@ import {StealthSweepCore, IERC6538Registry} from "./StealthSweepCore.sol";
 /// @dev Runs in the main EOA's context. Policy lives in a namespaced slot so it does not collide
 /// with other delegates. The EOA key keeps full control; this code adds no owner functions beyond
 /// self-calls.
-contract PrivateReceive7702 is StealthSweepCore {
+/// Post-Quantum Account Facts (ERC draft, PR 2327): this delegate verifies no post-quantum signature
+/// and the EOA's secp256k1 key keeps full control, so it states exactly that: no PQ scheme, and the
+/// account itself as classical authority and upgrade authority (implementer rule 5). Trackers label it
+/// classical from the 7702 designator alone (tracker step 1). Private receive here protects who paid
+/// whom (discovery), not who can spend.
+contract PrivateReceive7702 is StealthSweepCore, IPostQuantumAccount, IERC165Facts {
     bytes32 private constant POLICY_SLOT = bytes32(uint256(keccak256("ephemeral.private.receive7702.policy")) - 1);
 
     error OnlySelf();
@@ -30,6 +36,42 @@ contract PrivateReceive7702 is StealthSweepCore {
 
     function onERC1155Received(address, address, uint256, uint256, bytes calldata) external pure returns (bytes4) {
         return this.onERC1155Received.selector;
+    }
+
+    // ------------------------------------------------------------ Post-Quantum Account Facts
+
+    function supportsInterface(bytes4 interfaceId) external pure returns (bool) {
+        return interfaceId == type(IPostQuantumAccount).interfaceId || interfaceId == type(IERC165Facts).interfaceId;
+    }
+
+    /// @notice Empty: this delegate verifies no post-quantum signature (rule 4: never name one it does not verify).
+    function pqScheme() external pure returns (string memory) {
+        return "";
+    }
+
+    /// @notice Zero: the key that signs the next operation is the EOA's secp256k1 key, not a PQ key.
+    function pqKeyCommitment() external pure returns (bytes32) {
+        return bytes32(0);
+    }
+
+    function pqKeyIndex() external pure returns (uint256) {
+        return 0;
+    }
+
+    /// @notice The EOA itself: its ECDSA key can always send directly or sign a new 7702 authorization (rule 5).
+    function classicalAuthorities() external view returns (address[] memory a) {
+        a = new address[](1);
+        a[0] = address(this);
+    }
+
+    function classicalCosigners() external pure returns (address[] memory a) {
+        a = new address[](0);
+    }
+
+    /// @notice The EOA itself, by re-delegating with its ECDSA key. Nobody else can change this code.
+    function upgradeAuthorities() external view returns (address[] memory a) {
+        a = new address[](1);
+        a[0] = address(this);
     }
 
     function policy() public view returns (Policy memory p) {
