@@ -74,7 +74,7 @@ contract StealthSweepAccount is IAccount {
     function exit(Exit calldata e) external {
         if (msg.sender != ENTRY_POINT) revert NotEntryPoint();
         if (e.reserveToken != address(0) && e.reserveFor != address(0) && e.reserveAmount != 0) {
-            _call(e.reserveToken, abi.encodeWithSelector(0x095ea7b3, e.reserveFor, e.reserveAmount));
+            _approveReserve(e.reserveToken, e.reserveFor, e.reserveAmount);
         }
         try this.sweep(e) returns (bool settled) {
             emit Exited(e.to, e.sink, settled);
@@ -132,6 +132,24 @@ contract StealthSweepAccount is IAccount {
             w := mload(add(c, 32))
         }
         return bytes3(w) == 0xef0100;
+    }
+
+    /// @dev Approve the paymaster for the reserve. USDT and similar tokens revert when approve changes a non-zero
+    /// allowance to another non-zero value, so a leftover allowance from an earlier over-reserved exit would make every
+    /// later exit revert. Try the direct approve first (one call on well-behaved tokens); if it fails, reset to zero
+    /// and approve again.
+    function _approveReserve(address token, address spender, uint256 amount) private {
+        if (_tryCall(token, abi.encodeWithSelector(0x095ea7b3, spender, amount))) return;
+        _call(token, abi.encodeWithSelector(0x095ea7b3, spender, 0));
+        _call(token, abi.encodeWithSelector(0x095ea7b3, spender, amount));
+    }
+
+    function _tryCall(address token, bytes memory data) private returns (bool) {
+        (bool ok, bytes memory r) = token.call(data);
+        if (!ok || token.code.length == 0) return false;
+        if (r.length == 0) return true;
+        if (r.length < 32) return false;
+        return abi.decode(r, (bool));
     }
 
     function _call(address token, bytes memory data) private {
