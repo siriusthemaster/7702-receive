@@ -283,6 +283,13 @@ contract SweepPaymaster is BasePaymaster {
         return bytes3(w) == 0xef0100 && address(bytes20(w << 24)) == impl;
     }
 
+    /// @dev ecrecover assumption (reviewed 2026-12-10 for EIP-8151 / EIP-7851): SIGNER must stay a plain
+    /// ECDSA key. If SIGNER is (or becomes) a 0xef0101 account that retired its ECDSA key, ecrecover returns
+    /// empty output for it, this returns address(0) != SIGNER and every signed op gets sigFailed. That fails
+    /// closed: the paymaster stops sponsoring, no user funds are touched; the fix is a new paymaster with a
+    /// fresh SIGNER. Same for `_delegatesTo`: it only accepts the 0xef0100 prefix, so a retired (0xef0101)
+    /// sender is refused here, which matches StealthSweepAccount, whose own-key UserOps can no longer validate
+    /// (such accounts exit via StealthSweepAccount.recoveryExit, without this paymaster).
     function _recover(bytes32 h, bytes calldata sig) private pure returns (address) {
         if (sig.length != 65) return address(0);
         bytes32 r = bytes32(sig[0:32]);
