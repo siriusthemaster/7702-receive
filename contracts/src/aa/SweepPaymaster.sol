@@ -275,21 +275,35 @@ contract SweepPaymaster is BasePaymaster {
 
     // ------------------------------------------------------------------ helpers
 
+    /// @dev EIP-7702 delegation (0xef0100 || impl) or, after EIP-7851, an ECDSA-retired delegation
+    /// (0xef0101 || impl) to the expected account implementation. Accepting 0xef0101 is safe for the
+    /// paymaster: it only sponsors an op the account itself validated. On a chain where EIP-8151 is live, a
+    /// 0xef0101 account's own-key signature no longer recovers, its validateUserOp fails, and the bundler drops
+    /// the op in simulation before the paymaster is charged; on a chain with EIP-7851 alone the account still
+    /// validates its ECDSA UserOps, and the sweep must not be refused as NotASweep.
     function _delegatesTo(address a, address impl) private view returns (bool) {
-        if (a.code.length != 23) return false;
-        bytes memory c = a.code;
+        bytes memory c = _codeOf(a);
+        if (c.length != 23) return false;
         bytes32 w;
         assembly { w := mload(add(c, 32)) }
-        return bytes3(w) == 0xef0100 && address(bytes20(w << 24)) == impl;
+        bytes3 prefix = bytes3(w);
+        return (prefix == 0xef0100 || prefix == 0xef0101) && address(bytes20(w << 24)) == impl;
+    }
+
+    /// @dev Raw account code (a delegation indicator as stored, not followed). A test harness overrides it,
+    /// because revm refuses to hold 0xef0101 code (vm.etch: "Unsupported Eip7702 version").
+    function _codeOf(address a) internal view virtual returns (bytes memory) {
+        return a.code;
     }
 
     /// @dev ecrecover assumption (reviewed 2026-12-10 for EIP-8151 / EIP-7851): SIGNER must stay a plain
     /// ECDSA key. If SIGNER is (or becomes) a 0xef0101 account that retired its ECDSA key, ecrecover returns
     /// empty output for it, this returns address(0) != SIGNER and every signed op gets sigFailed. That fails
     /// closed: the paymaster stops sponsoring, no user funds are touched; the fix is a new paymaster with a
-    /// fresh SIGNER. Same for `_delegatesTo`: it only accepts the 0xef0100 prefix, so a retired (0xef0101)
-    /// sender is refused here, which matches StealthSweepAccount, whose own-key UserOps can no longer validate
-    /// (such accounts exit via StealthSweepAccount.recoveryExit, without this paymaster).
+    /// fresh SIGNER. `_delegatesTo` accepts both 0xef0100 and 0xef0101 (EIP-7851) senders (fixed 2026-12-11:
+    /// before, a 7851-migrated account was refused as NotASweep); whether a 0xef0101 account can still validate
+    /// its own UserOps is decided by the account and EIP-8151, not here. Accounts whose ECDSA key no longer
+    /// vouches exit via StealthSweepAccount.recoveryExit, without this paymaster.
     function _recover(bytes32 h, bytes calldata sig) private pure returns (address) {
         if (sig.length != 65) return address(0);
         bytes32 r = bytes32(sig[0:32]);
