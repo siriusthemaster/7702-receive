@@ -44,7 +44,7 @@ export const RECOVERY_SELECTORS = {
  * contracts/src/vendor/StealthSweep7702CodeHash.sol. Update both together when the contract changes.
  */
 export const PINNED_RUNTIME_CODEHASHES = {
-  StealthSweep7702: "0x05aacd5e168600c43b782a91859f2f269f563a4ed3089c9b345f43156b8e6199",
+  StealthSweep7702: "0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31",
 } as const satisfies Record<string, Hex>;
 
 /** keccak256 of runtime code, what EXTCODEHASH returns for an account with that code. */

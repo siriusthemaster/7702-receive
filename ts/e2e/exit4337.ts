@@ -50,7 +50,7 @@ import {
   userOperationEvent,
   type ExitPlan,
 } from "../src/exit4337.js";
-import * as s3 from "../../../../t876/erc8441-ts/src/index.ts";
+import * as s3 from "erc8441-ts";
 
 const NET = process.env.NETWORK ?? "anvil";
 const SEP = NET === "sepolia";

@@ -16,13 +16,16 @@
     "erc7562:local": "tsx e2e/erc7562/local-fixed.ts",
     "pp:withdraw": "tsx e2e/pp-withdraw.ts",
     "e2e:redeploy:sepolia": "CONFIRM_NETWORK=11155111 tsx e2e/redeploy-sepolia.ts",
-    "e2e:stake-bundle:sepolia": "CONFIRM_NETWORK=11155111 tsx e2e/stake-bundle-sepolia.ts"
+    "e2e:stake-bundle:sepolia": "CONFIRM_NETWORK=11155111 tsx e2e/stake-bundle-sepolia.ts",
+    "build:erc8441-ts": "node scripts/build-erc8441-ts.mjs",
+    "postinstall": "node scripts/build-erc8441-ts.mjs"
   },
   "license": "MIT",
   "type": "module",
   "dependencies": {
     "@noble/curves": "^1.9.7",
     "@noble/hashes": "^1.8.0",
+    "erc8441-ts": "git+https://github.com/siriusthemaster/erc8441-ts.git#v0.2.0",
     "poseidon-lite": "^0.3.0",
     "viem": "^2.58.10"
   },
