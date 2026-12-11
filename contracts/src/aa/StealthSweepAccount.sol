@@ -23,10 +23,20 @@ interface IERC20Lite {
 ///   keccak(paymaster . keccak(sender . slot)), which ERC-7562 does not treat as sender-associated, so
 ///   writing it during validation is a storage-rule violation for an unstaked account (STO-010/021;
 ///   found by replaying the Sepolia ops through the eth-infinitism bundler with geth's erc7562Tracer).
-/// - Only the EntryPoint can execute, and only `exit`. There is no sponsor / signature path, so nothing
-///   in the same bundle can drain the fee reserve between validation and postOp.
-/// @dev Runs in the EOA's context (address(this) == the stealth address). No storage. The EntryPoint
-/// nonce gives replay protection; the v0.8 userOpHash is EIP-712 over chainId and the EntryPoint.
+/// - Only the EntryPoint can execute, and only `exit` (plus `setRecovery`, which is gated by the same
+///   own-key UserOp signature). There is no sponsor / signature path, so nothing in the same bundle can
+///   drain the fee reserve between validation and postOp, except the account's own `recovery` (below).
+/// - Non-ECDSA fallback (EIP-8151 / EIP-7851): once a 0xef0101 account retires its ECDSA key, `ecrecover`
+///   returns empty output for it and the own-key UserOp path can never validate again. A stealth wallet
+///   that authorized sweeps only that way would be locked. While the key still works it can name a
+///   `recovery` address (`setRecovery`); `recovery` can then call `recoveryExit` directly, with no
+///   signature at all. `recovery` is chosen by the key holder, so it is as trusted as the key itself.
+///   Paymaster note: a recovery set by the key holder could sweep the fee reserve from another op in the
+///   same bundle before postOp; SweepPaymaster strikes cover that, and it is the key holder griefing its
+///   own sponsor, never a third party moving funds.
+/// @dev Runs in the EOA's context (address(this) == the stealth address). The only storage is the
+/// optional `recovery` in a namespaced slot, never read during validation (ERC-7562 unchanged). The
+/// EntryPoint nonce gives replay protection; the v0.8 userOpHash is EIP-712 over chainId and the EntryPoint.
 contract StealthSweepAccount is IAccount {
     struct Exit {
         address to;               // destination: fresh address, the user's account, or sink.sinkAddress(sinkParams)
@@ -41,11 +51,15 @@ contract StealthSweepAccount is IAccount {
 
     address public immutable ENTRY_POINT;
     uint256 private constant HALF_N = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0;
+    /// @dev keccak256("ephemeral.stealth.sweepaccount.recovery") - 1
+    bytes32 private constant RECOVERY_SLOT = bytes32(uint256(keccak256("ephemeral.stealth.sweepaccount.recovery")) - 1);
     event Exited(address indexed to, address indexed sink, bool settled);
     event ExitFailed(address indexed to, bytes reason);
+    event RecoverySet(address indexed recovery);
 
     error NotEntryPoint();
     error NotSelf();
+    error NotRecovery();
     error BadSink();
     error TransferFailed(address token);
 
@@ -83,6 +97,30 @@ contract StealthSweepAccount is IAccount {
         }
     }
 
+    /// @notice The non-ECDSA address allowed to call `recoveryExit` (address(0) = none).
+    function recovery() public view returns (address r) {
+        bytes32 slot = RECOVERY_SLOT;
+        assembly { r := sload(slot) }
+    }
+
+    /// @notice Name (or clear, with address(0)) the non-ECDSA fallback. Only via an own-key UserOp
+    /// (EntryPoint) or a tx the key holder sends to its own address, i.e. while ECDSA still works.
+    function setRecovery(address r) external {
+        if (msg.sender != ENTRY_POINT && msg.sender != address(this)) revert NotEntryPoint();
+        bytes32 slot = RECOVERY_SLOT;
+        assembly { sstore(slot, r) }
+        emit RecoverySet(r);
+    }
+
+    /// @notice Non-ECDSA sweep: `recovery` calls directly (it pays its own gas, no paymaster). Works when
+    /// `ecrecover` no longer vouches for this account (EIP-8151). Reverts if the sweep fails.
+    function recoveryExit(Exit calldata e) external returns (bool settled) {
+        address r = recovery();
+        if (r == address(0) || msg.sender != r) revert NotRecovery();
+        settled = this.sweep(e);
+        emit Exited(e.to, e.sink, settled);
+    }
+
     /// @notice The sweep half of `exit`. Callable only by the account itself (the self-call from `exit`,
     /// or the key holder sending a tx to its own address).
     function sweep(Exit calldata e) external returns (bool settled) {
@@ -111,6 +149,12 @@ contract StealthSweepAccount is IAccount {
         }
     }
 
+    /// @dev Signature recovery hook. Production is the plain precompile. A test harness overrides it to
+    /// return address(0), which is what EIP-8151 defines for a 0xef0101 account that no longer vouches.
+    function _ecrecover(bytes32 h, uint8 v, bytes32 r, bytes32 s) internal view virtual returns (address) {
+        return ecrecover(h, v, r, s);
+    }
+
     function _isOwnSig(bytes32 h, bytes calldata sig) private view returns (bool) {
         if (sig.length != 65) return false;
         bytes32 r = bytes32(sig[0:32]);
@@ -118,7 +162,7 @@ contract StealthSweepAccount is IAccount {
         uint8 v = uint8(sig[64]);
         if (v < 27) v += 27;
         if (uint256(s) > HALF_N) return false;
-        address got = ecrecover(h, v, r, s);
+        address got = _ecrecover(h, v, r, s);
         // EIP-8151 direction: the one-time key is accepted only while this account's raw code is empty or a 7702 designator.
         return got != address(0) && got == address(this) && _ecdsaCodeOk(got);
     }
