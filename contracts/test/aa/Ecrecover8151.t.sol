@@ -4,6 +4,7 @@ pragma solidity ^0.8.28;
 import {Base} from "../Base.t.sol";
 import {StealthSweepAccount} from "../../src/aa/StealthSweepAccount.sol";
 import {StealthSweep7702} from "../../src/vendor/StealthSweep7702.sol";
+import {EXPECTED_RUNTIME_CODEHASH} from "../../src/vendor/StealthSweep7702CodeHash.sol";
 import {EntryPoint} from "account-abstraction/core/EntryPoint.sol";
 import {IEntryPoint} from "account-abstraction/interfaces/IEntryPoint.sol";
 import {PackedUserOperation} from "account-abstraction/interfaces/PackedUserOperation.sol";
@@ -277,5 +278,179 @@ contract Ecrecover8151Test is Base {
         vm.prank(sponsor);
         a.sweep(sw, abi.encodePacked(r, ss, v - 27)); // v = 0/1 accepted as before
         assertEq(usdc.balanceOf(dest), 25e6);
+    }
+}
+
+/// EIP-8425 style RECOVER after EIPs PR 12903 (seed recovery moved onto EIP-7851 delegation), reduced to the
+/// state checks a stealth wallet relies on. The seed proof is out of scope; what is modelled is the order of
+/// checks before proof verification and the write:
+///   target code must be empty or an 0xef0100 delegation (an 0xef0101 target already migrated: revert),
+///   source (the proposed delegate) must be non-zero, not a precompile (0x01..0x0100), hold code that is not a
+///   delegation indicator, and EXTCODEHASH(source) must equal the pinned code hash bound by the proof,
+///   then code(target) = 0xef0101 || source. Nonce, balance and storage of the target are not touched.
+/// Foundry's EVM (revm) refuses to hold 0xef0101 code (vm.etch: "Unsupported Eip7702 version"), so the
+/// protocol-side code of a recovered target is kept in `indicatorOf` and read back through `codeOf`. The target
+/// account itself is never written, which is what lets the tests prove nonce, balance and storage are kept.
+contract Recover7851Harness {
+    uint160 private constant PRECOMPILE_MAX = 0x0100;
+
+    /// @notice 0xef0101 || source written by a successful recover (empty = none).
+    mapping(address => bytes) public indicatorOf;
+
+    error IneligibleTarget(bytes code);
+    error IneligibleSource(address source);
+    error CodeHashMismatch(bytes32 got, bytes32 pinned);
+
+    /// @notice code(a) as the fork would report it: the recorded 0xef0101 indicator, else the EVM code.
+    function codeOf(address a) public view returns (bytes memory) {
+        bytes memory w = indicatorOf[a];
+        return w.length != 0 ? w : a.code;
+    }
+
+    function recover(address target, address source, bytes32 pinnedCodeHash) external {
+        bytes memory t = codeOf(target);
+        bool delegated0100 = t.length == 23 && t[0] == 0xef && t[1] == 0x01 && t[2] == 0x00;
+        if (t.length != 0 && !delegated0100) revert IneligibleTarget(t);
+        bytes memory c = codeOf(source);
+        if (uint160(source) <= PRECOMPILE_MAX || c.length == 0 || c[0] == 0xef) revert IneligibleSource(source);
+        bytes32 h = keccak256(c); // EXTCODEHASH(source); equals source.codehash for regular code
+        if (h != pinnedCodeHash) revert CodeHashMismatch(h, pinnedCodeHash);
+        indicatorOf[target] = abi.encodePacked(hex"ef0101", source);
+    }
+}
+
+/// Codehash-pinned delegate check (EIP-7851 RECOVER / glaux EXTCODEHASH(V) == pin) against the canonical
+/// StealthSweep7702 build. Added 2026-12-11; Ecrecover8151Test above is unchanged.
+contract Recover7851CodeHashTest is Base {
+    Recover7851Harness harness;
+    address canonical = makeAddr("canonical-sweep7702");
+    address dest = makeAddr("fresh-destination");
+    address rescuer = makeAddr("recovery");
+    string constant ARTIFACT = "out/StealthSweep7702.sol/StealthSweep7702.json";
+    bytes32 constant NONCE_SLOT = bytes32(uint256(keccak256("ephemeral.stealth.sweep7702.nonce")) - 1);
+    bytes32 constant RECOVERY_SLOT = bytes32(uint256(keccak256("ephemeral.stealth.sweep7702.recovery")) - 1);
+
+    function setUp() public {
+        _baseSetUp();
+        harness = new Recover7851Harness();
+        // The default-profile runtime (what contracts/out/...StealthSweep7702.json deploys), not the via-ir
+        // copy this test file compiles for `new StealthSweep7702()`.
+        vm.etch(canonical, vm.getDeployedCode(ARTIFACT));
+    }
+
+    /// Stealth EOA delegated (0xef0100) to the canonical code, funded, with a recovery set while ECDSA works.
+    function _preparedStealth(uint256 i) internal returns (uint256 pk, address s) {
+        pk = _stealthPk(i);
+        s = vm.addr(pk);
+        usdc.mint(s, 30e6);
+        vm.deal(s, 0.5 ether);
+        vm.signAndAttachDelegation(canonical, pk);
+        StealthSweep7702 a = StealthSweep7702(payable(s));
+        uint256 deadline = block.timestamp + 1 hours;
+        (uint8 v, bytes32 r, bytes32 ss) = vm.sign(pk, a.setRecoveryDigest(rescuer, 0, deadline));
+        vm.prank(sponsor);
+        a.setRecovery(rescuer, 0, deadline, abi.encodePacked(r, ss, v));
+        assertEq(a.recovery(), rescuer);
+        assertEq(s.code, abi.encodePacked(hex"ef0100", canonical));
+    }
+
+    function test_expectedRuntimeCodehash_matchesDefaultBuild() public view {
+        assertEq(keccak256(vm.getDeployedCode(ARTIFACT)), EXPECTED_RUNTIME_CODEHASH, "pin drifted from build");
+        assertEq(canonical.codehash, EXPECTED_RUNTIME_CODEHASH);
+        // the via-ir copy is a different runtime, so it is not the pinned delegate
+        assertTrue(address(drainImpl).codehash != EXPECTED_RUNTIME_CODEHASH);
+    }
+
+    function test_recover7851_writesEf0101_whenCodehashPinned_preservesState() public {
+        (, address s) = _preparedStealth(201);
+        uint64 nonce = vm.getNonce(s);
+        uint256 eth = s.balance;
+        uint256 tok = usdc.balanceOf(s);
+        bytes32 n = vm.load(s, NONCE_SLOT);
+        bytes32 r = vm.load(s, RECOVERY_SLOT);
+        assertEq(uint256(n), 1);
+        assertEq(address(uint160(uint256(r))), rescuer);
+
+        bytes memory evmCode = s.code;
+        harness.recover(s, canonical, EXPECTED_RUNTIME_CODEHASH);
+
+        assertEq(harness.codeOf(s), abi.encodePacked(hex"ef0101", canonical), "0xef0101 || source");
+        assertEq(harness.codeOf(s).length, 23);
+        assertEq(s.code, evmCode, "account itself not written");
+        assertEq(vm.getNonce(s), nonce, "nonce preserved");
+        assertEq(s.balance, eth, "balance preserved");
+        assertEq(usdc.balanceOf(s), tok, "token balance preserved");
+        assertEq(vm.load(s, NONCE_SLOT), n, "sweep nonce slot preserved");
+        assertEq(vm.load(s, RECOVERY_SLOT), r, "recovery slot preserved");
+
+        // replay: the target is now ECDSA-disabled (0xef0101) and no longer eligible
+        vm.expectRevert(abi.encodeWithSelector(Recover7851Harness.IneligibleTarget.selector, harness.codeOf(s)));
+        harness.recover(s, canonical, EXPECTED_RUNTIME_CODEHASH);
+    }
+
+    function test_recover7851_mismatchedCodehash_reverts_noStateChange() public {
+        (, address s) = _preparedStealth(202);
+        bytes memory before = s.code;
+        uint64 nonce = vm.getNonce(s);
+
+        // 1. different build of the same source (via-ir copy)
+        address irCopy = address(drainImpl);
+        vm.expectRevert(abi.encodeWithSelector(
+            Recover7851Harness.CodeHashMismatch.selector, irCopy.codehash, EXPECTED_RUNTIME_CODEHASH));
+        harness.recover(s, irCopy, EXPECTED_RUNTIME_CODEHASH);
+
+        // 2. canonical bytecode with one byte changed (last byte of the CBOR metadata)
+        bytes memory code = vm.getDeployedCode(ARTIFACT);
+        code[code.length - 1] = bytes1(uint8(code[code.length - 1]) ^ 0x01);
+        address tampered = makeAddr("tampered-sweep7702");
+        vm.etch(tampered, code);
+        vm.expectRevert(abi.encodeWithSelector(
+            Recover7851Harness.CodeHashMismatch.selector, keccak256(code), EXPECTED_RUNTIME_CODEHASH));
+        harness.recover(s, tampered, EXPECTED_RUNTIME_CODEHASH);
+
+        // 3. right code, wrong pin
+        bytes32 wrongPin = bytes32(uint256(EXPECTED_RUNTIME_CODEHASH) ^ 1);
+        vm.expectRevert(abi.encodeWithSelector(
+            Recover7851Harness.CodeHashMismatch.selector, EXPECTED_RUNTIME_CODEHASH, wrongPin));
+        harness.recover(s, canonical, wrongPin);
+
+        assertEq(s.code, before, "still 0xef0100 || canonical");
+        assertEq(harness.codeOf(s), before);
+        assertEq(harness.indicatorOf(s).length, 0, "nothing recorded");
+        assertEq(vm.getNonce(s), nonce);
+        assertEq(usdc.balanceOf(s), 30e6);
+        assertEq(s.balance, 0.5 ether);
+    }
+
+    function test_recover7851_refusesIneligibleSourceAndTarget() public {
+        (uint256 pk, address s) = _preparedStealth(203);
+        address[4] memory badSources = [
+            address(0),
+            address(0x01),
+            address(0x0100), // P256VERIFY (EIP-7951), top of the refused range
+            vm.addr(_stealthPk(204)) // an EOA with no code
+        ];
+        for (uint256 i; i < badSources.length; ++i) {
+            vm.expectRevert(abi.encodeWithSelector(Recover7851Harness.IneligibleSource.selector, badSources[i]));
+            harness.recover(s, badSources[i], EXPECTED_RUNTIME_CODEHASH);
+        }
+        // a source that itself holds a delegation indicator (its codehash is not the pin either)
+        address delegatedEoa = vm.addr(pk);
+        vm.expectRevert(abi.encodeWithSelector(Recover7851Harness.IneligibleSource.selector, delegatedEoa));
+        harness.recover(s, delegatedEoa, keccak256(delegatedEoa.code));
+
+        // a target with regular code is not an account that can be recovered
+        address contractTarget = address(usdc);
+        vm.expectRevert(abi.encodeWithSelector(Recover7851Harness.IneligibleTarget.selector, contractTarget.code));
+        harness.recover(contractTarget, canonical, EXPECTED_RUNTIME_CODEHASH);
+
+        // an undelegated, funded EOA is eligible (empty code), and keeps nonce and balance
+        address fresh = vm.addr(_stealthPk(205));
+        vm.deal(fresh, 1 ether);
+        harness.recover(fresh, canonical, EXPECTED_RUNTIME_CODEHASH);
+        assertEq(harness.codeOf(fresh), abi.encodePacked(hex"ef0101", canonical));
+        assertEq(fresh.code.length, 0);
+        assertEq(fresh.balance, 1 ether);
+        assertEq(vm.getNonce(fresh), 0);
     }
 }

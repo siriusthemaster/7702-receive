@@ -10,7 +10,12 @@
 // So the checks run in two stages: address-only first (no RPC, no gas), then code checks through an injected
 // getCode. A delegate is accepted only if it also has a non-ECDSA authorization path: either it is on the
 // caller's known-good allowlist, or its runtime code exposes the recovery entry points.
-import { getAddress, isAddress, type Address, type Hex } from "viem";
+//
+// Codehash pin (EIP-7851 as merged in EIPs PR 12853; RECOVER in EIPs PR 12903 checks the delegate's runtime code
+// hash; glaux pins EXTCODEHASH(V) == SLH_VERIFIER_HASH): when the caller passes `pinnedCodeHashes`, the delegate's
+// keccak256(runtime code) must be one of them. An unknown hash is refused even if every address check passes and
+// even if the address is on nonEcdsaAllowlist: an address says where code is, a hash says which code it is.
+import { getAddress, isAddress, keccak256, type Address, type Hex } from "viem";
 
 /** Highest address treated as a precompile. 0x01..0x11 today, 0x0100 is P256VERIFY (EIP-7951). */
 export const PRECOMPILE_MAX = 0x0100n;
@@ -32,6 +37,19 @@ export const RECOVERY_SELECTORS = {
   setRecovery7702: "0x8f22f341",
 } as const;
 
+/**
+ * Reviewed runtime code hashes (keccak256 of the deployed runtime code, i.e. EXTCODEHASH).
+ * StealthSweep7702: default-profile forge build (solc 0.8.28, optimizer 10000, prague) of
+ * contracts/src/vendor/StealthSweep7702.sol; same value as EXPECTED_RUNTIME_CODEHASH in
+ * contracts/src/vendor/StealthSweep7702CodeHash.sol. Update both together when the contract changes.
+ */
+export const PINNED_RUNTIME_CODEHASHES = {
+  StealthSweep7702: "0x05aacd5e168600c43b782a91859f2f269f563a4ed3089c9b345f43156b8e6199",
+} as const satisfies Record<string, Hex>;
+
+/** keccak256 of runtime code, what EXTCODEHASH returns for an account with that code. */
+export const runtimeCodeHash = (code: Hex): Hex => keccak256(code);
+
 export type GuardReason =
   | "invalid-address"
   | "zero-address"
@@ -41,6 +59,7 @@ export type GuardReason =
   | "denylisted"
   | "no-code"
   | "delegated-eoa"
+  | "unpinned-codehash"
   | "ecdsa-only";
 
 export class UnsafeDelegateError extends Error {
@@ -61,6 +80,12 @@ export interface DelegateGuardOptions {
   precompileMax?: bigint;
   /** Delegates the caller already reviewed as having a non-ECDSA path. Still must have code. */
   nonEcdsaAllowlist?: readonly string[];
+  /**
+   * Reviewed runtime code hashes. When set (even to an empty list), keccak256(code) of the delegate must be in
+   * it, otherwise "unpinned-codehash"; a pinned hash is accepted without the selector heuristic. Address-only
+   * refusals (zero, precompiles up to 0x0100, system contracts, verifiers, denylist) still run first.
+   */
+  pinnedCodeHashes?: readonly string[];
   /** Custom capability check; default looks for the recovery selectors in the runtime code. */
   hasNonEcdsaPath?: (delegate: Address, code: Hex) => boolean | Promise<boolean>;
 }
@@ -90,7 +115,8 @@ export function codeHasRecoveryPath(code: Hex): boolean {
 /**
  * Throws UnsafeDelegateError unless `delegate` is safe to put in a 7702 authorization:
  * not zero, not a precompile / system contract / EIP-8141 verifier / denylisted (address only, no RPC),
- * has runtime code that is not itself a 7702 delegation, and has a non-ECDSA authorization path.
+ * has runtime code that is not itself a 7702 delegation, matches a pinned runtime code hash when
+ * `pinnedCodeHashes` is given, and has a non-ECDSA authorization path.
  */
 export async function assertSelfDelegateSafe(delegate: string, opts: DelegateGuardOptions): Promise<Address> {
   const why = addressOnlyRefusal(delegate, opts);
@@ -100,6 +126,13 @@ export async function assertSelfDelegateSafe(delegate: string, opts: DelegateGua
   const code = (await opts.getCode(addr)) ?? "0x";
   if (code === "0x" || code.length <= 2) throw new UnsafeDelegateError(delegate, "no-code");
   if (code.toLowerCase().startsWith("0xef01")) throw new UnsafeDelegateError(delegate, "delegated-eoa");
+
+  if (opts.pinnedCodeHashes) {
+    if (!lower(opts.pinnedCodeHashes).has(runtimeCodeHash(code as Hex).toLowerCase())) {
+      throw new UnsafeDelegateError(delegate, "unpinned-codehash");
+    }
+    return addr;
+  }
 
   if (lower(opts.nonEcdsaAllowlist).has(addr.toLowerCase())) return addr;
   const ok = opts.hasNonEcdsaPath ? await opts.hasNonEcdsaPath(addr, code) : codeHasRecoveryPath(code);

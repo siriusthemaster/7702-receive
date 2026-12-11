@@ -1,6 +1,7 @@
 // Vendored from /workspace/tacit_stealth_spec/sdk/contracts/src/StealthSweep7702.sol branch feat/0.3.0-sweep,
 // commit 2c45a3d, md5 1d885f0e6e5cd5771ed43eedad18bf63. LOCAL PATCH 2026-12-10 (EIP-8151 _ecrecover hook +
 // recovery path): drifts from the SDK until upstreamed; scripts/check-sweep-format.sh reports DRIFT.
+// LOCAL PATCH 2026-12-11: NatSpec only (runtime code hash pin, see StealthSweep7702CodeHash.sol).
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
@@ -20,6 +21,13 @@ interface IERC20Min {
 /// @dev Runs in the EOA's context (address(this) == the stealth address). The only storage is a
 /// nonce and the optional recovery in namespaced slots, so they do not collide with whatever the EOA
 /// delegates to later.
+/// @custom:runtime-codehash EXPECTED_RUNTIME_CODEHASH in ./StealthSweep7702CodeHash.sol is keccak256 of this
+/// contract's runtime code from the default profile build (solc 0.8.28, optimizer 10000 runs, evm prague,
+/// CBOR metadata on), i.e. what EXTCODEHASH returns at a deployment of contracts/out/StealthSweep7702.sol/
+/// StealthSweep7702.json. Wallets pin it before naming this contract as a delegate (EIP-7702 authorization,
+/// EIP-7851 SETSELFDELEGATE, or an EIP-8425 style RECOVER that checks the delegate's runtime code hash).
+/// The constant cannot live in this file: the metadata hash covers this file's source, so a value written
+/// here would change the hash it states. Doc only: this contract never reads the constant.
 contract StealthSweep7702 {
     struct Sweep {
         address to;            // recipient main address, or a shielded-pool deposit address
