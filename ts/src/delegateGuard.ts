@@ -139,3 +139,70 @@ export async function assertSelfDelegateSafe(delegate: string, opts: DelegateGua
   if (!ok) throw new UnsafeDelegateError(delegate, "ecdsa-only");
   return addr;
 }
+
+// ---------------------------------------------------------------- atomic delegate + sweep (EIPs PR 12884)
+//
+// EIP-7702 processes the authorization list before execution, so one transaction can install an 0xef0100
+// delegation, sweep and run SETSELFDELEGATE. If its top-level call reverts, the sweep and the pending update
+// roll back and the account keeps the initial 0xef0100 delegation. So a sweep counts as done only after a
+// successful receipt, and the code at the stealth output is re-read in both cases. Anything that is not one of
+// the two expected shapes fails closed: a later fork may let an ECDSA-disabled account hold regular code
+// (EIP-8298 SETCODEFROM), and this check must not guess what such code means.
+
+export type AtomicSweepReason =
+  | "rollback-left-ef0101"
+  | "rollback-wrong-delegate"
+  | "missing-selfdelegate"
+  | "wrong-selfdelegate"
+  | "unpinned-codehash"
+  | "unexpected-code";
+
+export class AtomicSweepStateError extends Error {
+  constructor(public readonly reason: AtomicSweepReason, public readonly code: string) {
+    super(`atomic sweep state check failed: ${reason} (code ${code})`);
+    this.name = "AtomicSweepStateError";
+  }
+}
+
+export interface AtomicSweepCheck {
+  /** Receipt status of the delegate+sweep transaction; null/undefined = no receipt yet. */
+  receiptStatus: "success" | "reverted" | null | undefined;
+  /** Code at the stealth output, re-read after the receipt (eth_getCode). */
+  codeAtOutput: Hex | null | undefined;
+  /** Delegate named in the transaction's EIP-7702 authorization (expected after a revert). */
+  initialDelegate: string;
+  /** Delegate passed to SETSELFDELEGATE (expected after success). */
+  pinnedDelegate: string;
+  /** Runtime code of pinnedDelegate, checked against pinnedCodeHashes when both are given. */
+  delegateCode?: Hex;
+  pinnedCodeHashes?: readonly string[];
+}
+
+export type AtomicSweepOutcome =
+  | { swept: false; state: "pending" }
+  | { swept: false; state: "rolled-back" }
+  | { swept: true; state: "self-delegated" };
+
+const indicator = (prefix: "0xef0100" | "0xef0101", delegate: string) =>
+  (prefix + getAddress(delegate).slice(2)).toLowerCase();
+
+/** Classifies a delegate+sweep+SETSELFDELEGATE transaction from its receipt and the code read back after it. */
+export function checkAtomicSweepOutcome(c: AtomicSweepCheck): AtomicSweepOutcome {
+  if (c.receiptStatus == null) return { swept: false, state: "pending" };
+  const code = (c.codeAtOutput ?? "0x").toLowerCase();
+  const is23 = code.length === 2 + 46;
+  if (c.receiptStatus === "reverted") {
+    if (code === indicator("0xef0100", c.initialDelegate)) return { swept: false, state: "rolled-back" };
+    if (is23 && code.startsWith("0xef0101")) throw new AtomicSweepStateError("rollback-left-ef0101", code);
+    if (is23 && code.startsWith("0xef0100")) throw new AtomicSweepStateError("rollback-wrong-delegate", code);
+    throw new AtomicSweepStateError("unexpected-code", code);
+  }
+  if (is23 && code.startsWith("0xef0100")) throw new AtomicSweepStateError("missing-selfdelegate", code);
+  if (!(is23 && code.startsWith("0xef0101"))) throw new AtomicSweepStateError("unexpected-code", code);
+  if (code !== indicator("0xef0101", c.pinnedDelegate)) throw new AtomicSweepStateError("wrong-selfdelegate", code);
+  if (c.pinnedCodeHashes) {
+    const h = c.delegateCode ? runtimeCodeHash(c.delegateCode).toLowerCase() : "";
+    if (!lower(c.pinnedCodeHashes).has(h)) throw new AtomicSweepStateError("unpinned-codehash", code);
+  }
+  return { swept: true, state: "self-delegated" };
+}
