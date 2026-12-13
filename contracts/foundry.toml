@@ -12,6 +12,8 @@ fs_permissions = [
   { access = "read", path = "/workspace/vit/privacy-pools/packages/contracts/test/helper" },
   # test/aa/Ecrecover8151.t.sol pins the default-profile StealthSweep7702 runtime code hash
   { access = "read", path = "./out/StealthSweep7702.sol" },
+  # test/aa/Sweep7851Cases.t.sol cross-checks the TS reference vectors
+  { access = "read", path = "../vectors/eip-7851" },
 ]
 additional_compiler_profiles = [{ name = "ir", via_ir = true, optimizer_runs = 200 }]
 compilation_restrictions = [

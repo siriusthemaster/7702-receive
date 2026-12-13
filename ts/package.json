@@ -17,6 +17,7 @@
     "pp:withdraw": "tsx e2e/pp-withdraw.ts",
     "e2e:redeploy:sepolia": "CONFIRM_NETWORK=11155111 tsx e2e/redeploy-sepolia.ts",
     "e2e:stake-bundle:sepolia": "CONFIRM_NETWORK=11155111 tsx e2e/stake-bundle-sepolia.ts",
+    "vectors:7851": "tsx scripts/export-7851-vectors.ts",
     "build:erc8441-ts": "node scripts/build-erc8441-ts.mjs",
     "postinstall": "node scripts/build-erc8441-ts.mjs"
   },
