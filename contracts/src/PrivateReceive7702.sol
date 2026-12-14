@@ -52,7 +52,10 @@ contract PrivateReceive7702 is StealthSweepCore {
 
     /// @notice Anyone (a sponsor) sweeps one-time stealth addresses into this account.
     /// Sweep items are bound to this account by the stealth signatures; permits name this account as spender.
-    function batchSweep(SweepItem[] calldata drains, PermitItem[] calldata permits, Fee calldata fee) external {
+    function batchSweep(SweepItem[] calldata drains, PermitItem[] calldata permits, Fee calldata fee)
+        external
+        nonReentrant
+    {
         uint256 before = _balance(address(this), fee.token);
         _pull(address(this), drains, permits, address(this));
         uint256 swept = _balance(address(this), fee.token) - before;

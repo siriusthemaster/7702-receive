@@ -49,6 +49,8 @@ abstract contract StealthSweepCore {
 
     uint256 public constant MAX_FEE_CAP_BPS = 2000; // hard ceiling: 20%
     bytes3 private constant DELEGATION_PREFIX = 0xef0100;
+    /// @dev EIP-1153 transient lock. Transient, so it takes no persistent slot in a delegated EOA's storage.
+    bytes32 private constant REENTRANCY_SLOT = bytes32(uint256(keccak256("ephemeral.stealth.sweep.reentrancy")) - 1);
 
     address public immutable SWEEP_IMPL;
     address public immutable REGISTRY;
@@ -63,10 +65,30 @@ abstract contract StealthSweepCore {
     error PermitPullFailed(address token);
     error WrongDestination(address stealth, address to);
     error FeeRecipientRequired(address stealth);
+    error Reentrancy();
 
     constructor(address sweepImpl, address registry) {
         SWEEP_IMPL = sweepImpl;
         REGISTRY = registry;
+    }
+
+    /// @dev batchSweep measures the fee token balance before and after _pull, and _pull calls out to
+    /// tokens and stealth delegates. A nested batchSweep inside that window would count the same incoming
+    /// funds toward more than one fee cap, so the entry points take this lock for the whole call.
+    modifier nonReentrant() {
+        bytes32 slot = REENTRANCY_SLOT;
+        uint256 locked;
+        assembly {
+            locked := tload(slot)
+        }
+        if (locked != 0) revert Reentrancy();
+        assembly {
+            tstore(slot, 1)
+        }
+        _;
+        assembly {
+            tstore(slot, 0)
+        }
     }
 
     /// @notice True if `a` carries an EIP-7702 delegation designator to SWEEP_IMPL.

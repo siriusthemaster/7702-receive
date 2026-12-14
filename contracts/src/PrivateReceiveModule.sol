@@ -94,6 +94,7 @@ contract PrivateReceiveModule is StealthSweepCore {
     /// from an ERC-4337 UserOperation paid by a paymaster); otherwise a relayer could redirect them.
     function batchSweep(address account, SweepItem[] calldata drains, PermitItem[] calldata permits, Fee calldata fee)
         external
+        nonReentrant
     {
         if (!isInitialized[account]) revert NotInstalled(account);
         if (permits.length != 0 && msg.sender != account) revert PermitNeedsAccount();
