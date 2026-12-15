@@ -123,10 +123,10 @@ Clone code size is 137 bytes (45-byte proxy plus 92 bytes of immutable args) aga
 contracts/src/LeanSphincsOwner7702.sol: an EIP-7702 delegate for a one-time stealth EOA whose spending owner is a leanSPHINCS key. The EOA's ECDSA key names the owner once (claim key keccak256(pk), the EIP-8141 rule); after that only a leanSPHINCS signature can sweep or rotate the owner, and ECDSA cannot replace it through this delegate.
 
 - Verifier pinned by code hash: VERIFIER and VERIFIER_CODEHASH are immutables, checked before every call. A verifier replaced at the same address (as the leanSPHINCS set at 0x81a3 was on 11 Dec, ethereum-magicians.org/t/30775/6) makes every PQ call revert and the funds stay. Because both are immutables, they are part of this delegate's own runtime code hash, so pinning the delegate with delegateGuard pins the verifier too.
-- Precompiles have no code to pin, so the constructor refuses a zero or empty pin. This variant targets a verifier contract with the EIP-8141 input layout key || msg || pk(36) || sig(5646).
+- Precompiles have no code to pin, so the constructor refuses a zero or empty pin. This variant targets a verifier contract with the EIP-8141 input layout key || msg || pk || sig.
 - Limit: until EIP-7851 retires ECDSA (0xef0101), the EOA key can still send transactions or re-delegate. Pair it with SETSELFDELEGATE where available.
-- Parameter set: the 144-bit leanSPHINCS set. The 160-bit set (20-byte hashes) will be a new deployment, never an in-place change.
-- Tests: contracts/test/LeanSphincsOwner7702.t.sol (15 tests, mock verifier with the same layout).
+- Parameter set: one deployment, one set. `LeanSphincsOwner7702` defaults to the 160-bit set of ethereum/lean-sphincs (b8baf1b: 20-byte hashes, pk 40 B, signature 6772 B, label `leanSPHINCS:160-v1`). `LeanSphincsOwner7702Legacy144` is the explicit opt-in for the 144-bit set (pk 36 B, signature 5646 B, EIP-8141 at 0x81a3 today). Lengths and `PARAM_SET` are immutables, so each set has its own delegate code hash, and the two use different owner slots. EIP-8141 has not assigned a verifier for the 160-bit set yet, so its verifier input layout is provisional.
+- Tests: contracts/test/LeanSphincsOwner7702.t.sol (19 tests, mock verifier with the same layout per set).
 
 ## Honest limits
 

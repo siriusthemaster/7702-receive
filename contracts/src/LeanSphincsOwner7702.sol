@@ -6,7 +6,7 @@ interface IERC20Transfer {
     function balanceOf(address) external view returns (uint256);
 }
 
-/// @title LeanSphincsOwner7702
+/// @title LeanSphincsOwner7702Base
 /// @notice EIP-7702 delegate for a one-time stealth EOA whose spending owner is a leanSPHINCS key instead of the
 /// account's secp256k1 key. The EOA's ECDSA key names the owner once (claim key = keccak256(pk), the EIP-8141
 /// rule); from then on only a leanSPHINCS signature checked by a codehash-pinned verifier can sweep or rotate.
@@ -18,21 +18,29 @@ interface IERC20Transfer {
 /// makes every PQ call revert with VerifierCodeHashMismatch and funds stay put until the account is re-delegated.
 /// A protocol precompile has no code and cannot be pinned by code hash, so the constructor refuses the empty and
 /// zero hashes: this variant targets a verifier contract (devnet stand-in or app verifier) with the EIP-8141
-/// input layout key(32) || msg(32) || pk(36) || sig(5646) and a 32-byte 0/1 output.
+/// input layout key(32) || msg(32) || pk || sig and a 32-byte 0/1 output.
 ///
 /// What this does not do: it does not disable the EOA key at protocol level. Until EIP-7851 retires ECDSA
 /// (0xef0101), the secp256k1 key can still send transactions from the EOA or re-delegate it. Use it together with
-/// SETSELFDELEGATE where available. Parameter set: 144-bit leanSPHINCS (18-byte hashes); the 160-bit set
-/// (20-byte hashes) will be a new deployment with new constants, never an in-place change.
-contract LeanSphincsOwner7702 {
-    uint256 public constant PK_LENGTH = 36;
-    uint256 public constant SIG_LENGTH = 5646;
-    uint256 public constant INPUT_LENGTH = 64 + PK_LENGTH + SIG_LENGTH;
+/// SETSELFDELEGATE where available.
+///
+/// Parameter set: one deployment, one parameter set (ethereum-magicians.org/t/30775/6). PK_LENGTH, SIG_LENGTH and
+/// PARAM_SET are immutables, so they are part of the runtime code hash that delegateGuard pins. The default
+/// LeanSphincsOwner7702 targets the 160-bit set of ethereum/lean-sphincs (b8baf1b, 20-byte hashes, 40-byte pk,
+/// 6772-byte signature); LeanSphincsOwner7702Legacy144 keeps the 144-bit set (18-byte hashes, 36-byte pk,
+/// 5646-byte signature, EIP-8141 at 0x81a3 today) as an explicit opt-in. The two use different owner slots, so a
+/// claim key set under one set is never compared against a key of the other.
+abstract contract LeanSphincsOwner7702Base {
+    uint256 public immutable PK_LENGTH;
+    uint256 public immutable SIG_LENGTH;
+    uint256 public immutable INPUT_LENGTH;
+    /// @notice keccak256 of the parameter set label, for example keccak256("leanSPHINCS:160-v1").
+    bytes32 public immutable PARAM_SET;
 
     address public immutable VERIFIER;
     bytes32 public immutable VERIFIER_CODEHASH;
 
-    bytes32 private constant OWNER_SLOT = bytes32(uint256(keccak256("ephemeral.leansphincs7702.owner")) - 1);
+    bytes32 private immutable OWNER_SLOT;
     bytes32 private constant NONCE_SLOT = bytes32(uint256(keccak256("ephemeral.leansphincs7702.nonce")) - 1);
     uint256 private constant HALF_N = 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0;
 
@@ -67,12 +75,24 @@ contract LeanSphincsOwner7702 {
     error Expired();
     error TransferFailed(address token);
 
-    constructor(address verifier, bytes32 verifierCodeHash) {
+    constructor(
+        address verifier,
+        bytes32 verifierCodeHash,
+        uint256 pkLength,
+        uint256 sigLength,
+        bytes32 paramSet,
+        bytes32 ownerSlot
+    ) {
         if (verifier == address(0) || verifierCodeHash == bytes32(0) || verifierCodeHash == keccak256("")) {
             revert BadVerifierPin();
         }
         VERIFIER = verifier;
         VERIFIER_CODEHASH = verifierCodeHash;
+        PK_LENGTH = pkLength;
+        SIG_LENGTH = sigLength;
+        INPUT_LENGTH = 64 + pkLength + sigLength;
+        PARAM_SET = paramSet;
+        OWNER_SLOT = ownerSlot;
     }
 
     receive() external payable {}
@@ -198,4 +218,40 @@ contract LeanSphincsOwner7702 {
         (bool ok, bytes memory ret) = token.call(abi.encodeWithSelector(IERC20Transfer.transfer.selector, to, amount));
         if (!ok || (ret.length != 0 && !abi.decode(ret, (bool))) || token.code.length == 0) revert TransferFailed(token);
     }
+}
+
+/// @notice Default: the 160-bit leanSPHINCS set (ethereum/lean-sphincs b8baf1b, context "leanSPHINCS:160-v1"):
+/// 20-byte PK.seed || 20-byte PK.root, 6772-byte signature. EIP-8141 has not assigned a verifier for this set yet,
+/// so the verifier is a contract with the same key || msg || pk || sig layout, pinned by code hash.
+contract LeanSphincsOwner7702 is LeanSphincsOwner7702Base {
+    bytes32 public constant PARAM_SET_160 = keccak256("leanSPHINCS:160-v1");
+
+    constructor(address verifier, bytes32 verifierCodeHash)
+        LeanSphincsOwner7702Base(
+            verifier,
+            verifierCodeHash,
+            40,
+            6772,
+            PARAM_SET_160,
+            bytes32(uint256(keccak256("ephemeral.leansphincs7702.owner.160")) - 1)
+        )
+    {}
+}
+
+/// @notice Explicit opt-in for the older 144-bit set (EIP-8141 after EIPs PR 12912, 0x81a3 on devnets today):
+/// 18-byte PK.seed || 18-byte PK.root, 5646-byte signature. Below the 160-bit target (Magicians 30775); use only
+/// for keys made before the move.
+contract LeanSphincsOwner7702Legacy144 is LeanSphincsOwner7702Base {
+    bytes32 public constant PARAM_SET_144 = keccak256("leanSPHINCS:144-eip8141-pr12912");
+
+    constructor(address verifier, bytes32 verifierCodeHash)
+        LeanSphincsOwner7702Base(
+            verifier,
+            verifierCodeHash,
+            36,
+            5646,
+            PARAM_SET_144,
+            bytes32(uint256(keccak256("ephemeral.leansphincs7702.owner")) - 1)
+        )
+    {}
 }
