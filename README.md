@@ -118,6 +118,16 @@ Proposed rules, enforced here and suggested for the SDK docs:
 
 Clone code size is 137 bytes (45-byte proxy plus 92 bytes of immutable args) against about 1 KB for the full forwarder. Most of the saving is the smaller CREATE2 deploy (200 gas per byte of code). The "before" row is the same sink logic against the mock pool, since the old forwarder never targeted the real pool.
 
+## leanSPHINCS owner variant (draft, not deployed)
+
+contracts/src/LeanSphincsOwner7702.sol: an EIP-7702 delegate for a one-time stealth EOA whose spending owner is a leanSPHINCS key. The EOA's ECDSA key names the owner once (claim key keccak256(pk), the EIP-8141 rule); after that only a leanSPHINCS signature can sweep or rotate the owner, and ECDSA cannot replace it through this delegate.
+
+- Verifier pinned by code hash: VERIFIER and VERIFIER_CODEHASH are immutables, checked before every call. A verifier replaced at the same address (as the leanSPHINCS set at 0x81a3 was on 11 Dec, ethereum-magicians.org/t/30775/6) makes every PQ call revert and the funds stay. Because both are immutables, they are part of this delegate's own runtime code hash, so pinning the delegate with delegateGuard pins the verifier too.
+- Precompiles have no code to pin, so the constructor refuses a zero or empty pin. This variant targets a verifier contract with the EIP-8141 input layout key || msg || pk(36) || sig(5646).
+- Limit: until EIP-7851 retires ECDSA (0xef0101), the EOA key can still send transactions or re-delegate. Pair it with SETSELFDELEGATE where available.
+- Parameter set: the 144-bit leanSPHINCS set. The 160-bit set (20-byte hashes) will be a new deployment, never an in-place change.
+- Tests: contracts/test/LeanSphincsOwner7702.t.sol (15 tests, mock verifier with the same layout).
+
 ## Honest limits
 
 - **Sweep linkability.** Sweeping into the account links every one-time address to it on-chain, and batching also links them to each other. Separate sweeps still link each address to the account. The sink path removes the account from the sweep tx. The batched items are still linked to each other by sharing one tx and sponsor. Use one item per tx and random delays if that matters.
