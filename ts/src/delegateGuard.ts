@@ -72,7 +72,7 @@ export class UnsafeDelegateError extends Error {
 export interface DelegateGuardOptions {
   /** Injected code reader, e.g. (a) => client.getCode({ address: a }). */
   getCode: (address: Address) => Promise<Hex | undefined | null>;
-  /** Known EIP-8141 verifier addresses (frame-tx default verifiers etc.) for this chain. */
+  /** Known EIP-8141 verifier addresses (frame-tx default verifiers etc.) for this chain. Default: DEFAULT_EIP8141_VERIFIERS (0x81a1, 0x81a3, 0x81a4). */
   eip8141Verifiers?: readonly string[];
   /** Any other addresses to refuse from the address alone. */
   denylist?: readonly string[];
@@ -100,7 +100,7 @@ export function addressOnlyRefusal(delegate: string, opts: Omit<DelegateGuardOpt
   if (n === 0n) return "zero-address";
   if (n <= (opts.precompileMax ?? PRECOMPILE_MAX)) return "precompile";
   if (lower(SYSTEM_CONTRACTS).has(a)) return "system-contract";
-  if (lower(opts.eip8141Verifiers).has(a)) return "eip8141-verifier";
+  if (lower(opts.eip8141Verifiers ?? DEFAULT_EIP8141_VERIFIERS).has(a)) return "eip8141-verifier";
   if (lower(opts.denylist).has(a)) return "denylisted";
   return null;
 }
@@ -205,4 +205,93 @@ export function checkAtomicSweepOutcome(c: AtomicSweepCheck): AtomicSweepOutcome
     if (!lower(c.pinnedCodeHashes).has(h)) throw new AtomicSweepStateError("unpinned-codehash", code);
   }
   return { swept: true, state: "self-delegated" };
+}
+
+
+// ---------------------------------------------------------------- verifier pin (extends the 11 Dec guard)
+//
+// The 11 Dec rule pins a delegate by its runtime code hash. The same rule applies to every verifier this repo
+// points at: EIP-8141 protocol verifiers (SECP256K1_VERIFIER in frames8141.ts, leanSPHINCS, ML-DSA-44) and any
+// verifier contract a delegate calls. On 11 Dec the leanSPHINCS set at 0x81a3 was replaced in place
+// (ethereum-magicians.org/t/30775/6): same address, different scheme. An address alone does not say which
+// verifier answers.
+//
+// - Code at the address: keccak256(code) must be one of the reviewed hashes.
+// - No code (protocol precompile): EXTCODEHASH cannot pin it, so the caller must allow precompiles explicitly and
+//   pass known-answer tests (at least one must verify and one must fail) that run through eth_call.
+
+/** Provisional EIP-8141 protocol verifier addresses. Refused as 7702 delegates by default. */
+export const EIP8141_VERIFIERS = {
+  secp256k1: "0x00000000000000000000000000000000000081a1",
+  leanSphincs: "0x00000000000000000000000000000000000081a3",
+  mlDsa44: "0x00000000000000000000000000000000000081a4",
+} as const satisfies Record<string, Address>;
+
+/** EIP8141_VERIFIERS as a list, the default for DelegateGuardOptions.eip8141Verifiers. */
+export const DEFAULT_EIP8141_VERIFIERS: readonly Address[] = Object.values(EIP8141_VERIFIERS);
+
+export type VerifierPinReason =
+  | "invalid-address"
+  | "delegated-eoa"
+  | "unpinned-codehash"
+  | "precompile-not-allowed"
+  | "kat-missing"
+  | "kat-failed";
+
+export class UnpinnedVerifierError extends Error {
+  constructor(public readonly verifier: string, public readonly reason: VerifierPinReason, detail = "") {
+    super("refusing verifier " + verifier + ": " + reason + (detail ? " (" + detail + ")" : ""));
+    this.name = "UnpinnedVerifierError";
+  }
+}
+
+export interface VerifierPinOptions {
+  getCode: (address: Address) => Promise<Hex | undefined | null>;
+  /** Reviewed keccak256(runtime code) values. Required for a verifier that has code. */
+  pinnedCodeHashes?: readonly string[];
+  /** Accept an address without code (protocol precompile), pinned by known-answer tests instead. */
+  allowPrecompile?: boolean;
+  /** eth_call(address, data) returning the raw output. Needed for precompiles. */
+  call?: (address: Address, data: Hex) => Promise<Hex>;
+  /** Known-answer tests for a precompile: inputs that must verify (valid) and must not. */
+  kats?: readonly { input: Hex; valid: boolean }[];
+}
+
+export type PinnedVerifier =
+  | { kind: "contract"; address: Address; codeHash: Hex }
+  | { kind: "precompile"; address: Address; katsPassed: number };
+
+/** One 32-byte word equal to 0 or 1, else null. */
+export function verifierWord(raw: string): boolean | null {
+  if (typeof raw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(raw)) return null;
+  const v = BigInt(raw);
+  return v === 1n ? true : v === 0n ? false : null;
+}
+
+/** Throws UnpinnedVerifierError unless the verifier at this address is the reviewed one. Run it again after every fork. */
+export async function assertVerifierPinned(verifier: string, opts: VerifierPinOptions): Promise<PinnedVerifier> {
+  if (!isAddress(verifier, { strict: false }) || BigInt(verifier) === 0n) throw new UnpinnedVerifierError(verifier, "invalid-address");
+  const addr = getAddress(verifier);
+  const code = ((await opts.getCode(addr)) ?? "0x").toLowerCase() as Hex;
+
+  if (code.length > 2) {
+    if (code.startsWith("0xef01")) throw new UnpinnedVerifierError(verifier, "delegated-eoa");
+    const h = runtimeCodeHash(code);
+    if (!lower(opts.pinnedCodeHashes).has(h.toLowerCase())) throw new UnpinnedVerifierError(verifier, "unpinned-codehash", h);
+    return { kind: "contract", address: addr, codeHash: h };
+  }
+
+  if (!opts.allowPrecompile) throw new UnpinnedVerifierError(verifier, "precompile-not-allowed");
+  const kats = opts.kats ?? [];
+  if (!opts.call || !kats.some((k) => k.valid) || !kats.some((k) => !k.valid)) throw new UnpinnedVerifierError(verifier, "kat-missing");
+  for (const [i, k] of kats.entries()) {
+    let got: boolean | null;
+    try {
+      got = verifierWord(await opts.call(addr, k.input));
+    } catch {
+      got = null;
+    }
+    if (got !== k.valid) throw new UnpinnedVerifierError(verifier, "kat-failed", "kat " + i);
+  }
+  return { kind: "precompile", address: addr, katsPassed: kats.length };
 }
