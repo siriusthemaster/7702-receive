@@ -11,6 +11,7 @@ import {
 } from "viem";
 import { privateKeyToAccount, signAuthorization } from "viem/accounts";
 import { checkAnnouncement, stealthPrivateKey, type StealthKeys } from "./stealth.js";
+import { classifyAccountCode } from "./canary7851.js";
 
 export const ANNOUNCER = "0x55649E01B5Df198D18D95b5cc5051630cfD45564" as Address;
 export const REGISTRY = "0x6538E6bf4B0eBd30A8Ea093027Ac2422ce5d6538" as Address;
@@ -138,6 +139,20 @@ export async function signSweep(p: { stealthKey: Hex; chainId: number; sweep: Sw
   return { stealth: acct.address, sweep: p.sweep, sig };
 }
 
+/** Thrown when an account's ECDSA key is retired on this chain (EIP-7851 0xef0101): an ECDSA sweep would revert. */
+export class EcdsaRetiredError extends Error {
+  constructor(public readonly account: Address) {
+    super("ECDSA is retired for " + account + " on this chain (0xef0101); use its non-ECDSA path");
+    this.name = "EcdsaRetiredError";
+  }
+}
+
+/** Refuses an account whose code is 0xef0101 || delegate. A check for 0xef0100 alone would miss it. */
+export async function assertEcdsaLive(client: Pick<PublicClient, "getCode">, a: Address): Promise<void> {
+  const code = await client.getCode({ address: a });
+  if (classifyAccountCode(code).kind === "ef0101") throw new EcdsaRetiredError(a);
+}
+
 /** True if `a` already carries the 7702 designator 0xef0100 || impl. */
 export async function isDelegatedTo(client: PublicClient, a: Address, impl: Address): Promise<boolean> {
   const code = await client.getCode({ address: a });
@@ -186,6 +201,7 @@ export async function signItems(p: {
     const key = p.found[i]!.stealthKey;
     const addr = privateKeyToAccount(key).address;
     let nonce = 0n;
+    await assertEcdsaLive(p.client, addr); // 0xef0101: ECDSA retired here, an ECDSA sweep would revert
     if (await isDelegatedTo(p.client, addr, p.sweepImpl)) {
       nonce = (await p.client.readContract({ address: addr, abi: sweepImplAbi, functionName: "sweepNonce" })) as bigint;
     } else {

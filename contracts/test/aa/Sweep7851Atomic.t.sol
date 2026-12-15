@@ -19,12 +19,59 @@ import {EXPECTED_RUNTIME_CODEHASH} from "../../src/vendor/StealthSweep7702CodeHa
 /// Wallet rule from the same PR, as a hard check: refuse SETSELFDELEGATE unless the proposed delegate can
 /// authorize spending without the account's protocol ECDSA authority. For StealthSweep7702 that is a set
 /// recovery(). The delegate's runtime code hash must also equal the reviewed pin (EIPs PR 12903 style).
+///
+/// Liveness canary (Glaux migration notes, ethereum-magicians.org/t/22344/42): disabling the EOA key is one-way,
+/// so "a recovery is set" is not enough. In the same transaction, before SETSELFDELEGATE, the non-ECDSA path must
+/// actually authorize something: the recovery runs a zero-effect sweep (no tokens, no ETH, no fee) through the
+/// account, and the harness checks the sweep nonce moved by exactly one and nothing left the account. The mark
+/// lives in transient storage and is bound to the nonce, so it counts only for this transaction and only if no
+/// other nonce-consuming step ran after it.
+///
+/// Fork gate (same notes): 0xA7 on a chain where EIP-7851 is not active is an invalid opcode that burns the gas
+/// limit. Migration is per-chain state, so the gate is per chain id.
 contract SelfDelegate7851Harness {
     mapping(address => bytes) public indicatorOf;
+    mapping(uint256 => bool) public forkActive;
 
     error IneligibleAccount(bytes code);
     error CodeHashMismatch(bytes32 got, bytes32 pinned);
     error NoNonEcdsaPath(address account);
+    error ForkNotActive(uint256 chainId);
+    error CanaryMissing(address account);
+    error CanaryFailed(address account);
+
+    constructor() {
+        forkActive[block.chainid] = true;
+    }
+
+    /// Test configuration: which chains have EIP-7851 active.
+    function setForkActive(uint256 chainId, bool on) external {
+        forkActive[chainId] = on;
+    }
+
+    function _canarySlot(address a) private pure returns (bytes32) {
+        return keccak256(abi.encode("ephemeral.7851.canary", a));
+    }
+
+    /// Non-ECDSA liveness proof: recovery() performs a zero-effect sweep through the account, in this transaction.
+    function runCanary(address account) external {
+        StealthSweep7702 acc = StealthSweep7702(payable(account));
+        address r = acc.recovery();
+        if (r == address(0)) revert NoNonEcdsaPath(account);
+        uint256 n = acc.sweepNonce();
+        uint256 eth = account.balance;
+        if (r.code.length == 0) revert CanaryFailed(account); // an EOA recovery is an ECDSA key, not a canary
+        try CanaryRescuer(r).ping(account, n) {} catch { revert CanaryFailed(account); }
+        if (acc.sweepNonce() != n + 1 || account.balance != eth) revert CanaryFailed(account);
+        bytes32 slot = _canarySlot(account);
+        uint256 mark = n + 2; // nonce after the canary, plus one so that zero means "no canary"
+        assembly { tstore(slot, mark) }
+    }
+
+    function canaryMark(address account) public view returns (uint256 m) {
+        bytes32 slot = _canarySlot(account);
+        assembly { m := tload(slot) }
+    }
 
     function codeOf(address a) public view returns (bytes memory) {
         bytes memory w = indicatorOf[a];
@@ -40,7 +87,23 @@ contract SelfDelegate7851Harness {
         bytes32 h = keccak256(codeOf(delegate));
         if (h != pinnedCodeHash) revert CodeHashMismatch(h, pinnedCodeHash);
         if (StealthSweep7702(payable(account)).recovery() == address(0)) revert NoNonEcdsaPath(account);
+        if (!forkActive[block.chainid]) revert ForkNotActive(block.chainid);
+        if (canaryMark(account) != StealthSweep7702(payable(account)).sweepNonce() + 1) revert CanaryMissing(account);
+        bytes32 slot = _canarySlot(account);
+        assembly { tstore(slot, 0) }
         indicatorOf[account] = abi.encodePacked(hex"ef0101", delegate);
+    }
+}
+
+/// The account's recovery in these tests: a contract that can prove the non-ECDSA path is live by running a
+/// zero-effect sweep (StealthSweep7702 accepts a sweep from recovery() without a signature).
+contract CanaryRescuer {
+    function ping(address account, uint256 nonce) external {
+        StealthSweep7702.Sweep memory s = StealthSweep7702.Sweep({
+            to: address(this), tokens: new address[](0), sweepEth: false, feeToken: address(0), fee: 0,
+            feeRecipient: address(this), nonce: nonce, deadline: block.timestamp
+        });
+        StealthSweep7702(payable(account)).sweep(s, "");
     }
 }
 
@@ -59,6 +122,7 @@ contract AtomicSweeper7851 {
         bytes sweepSig;
         address delegate;
         bytes32 pin;
+        bool canary;
         bool forceRevert;
     }
 
@@ -66,6 +130,7 @@ contract AtomicSweeper7851 {
         StealthSweep7702 a = StealthSweep7702(payable(j.account));
         if (j.setRecovery) a.setRecovery(j.rescuer, 0, j.recoveryDeadline, j.recoverySig);
         a.sweep(j.sweep, j.sweepSig);
+        if (j.canary) h.runCanary(j.account); // liveness canary: last nonce-consuming step before the switch
         h.setSelfDelegate(j.account, j.delegate, j.pin);
         if (j.forceRevert) revert ForcedRevert();
     }
@@ -76,7 +141,7 @@ contract Sweep7851AtomicTest is Base {
     AtomicSweeper7851 sweeper;
     address canonical = makeAddr("canonical-sweep7702");
     address dest = makeAddr("fresh-destination");
-    address rescuer = makeAddr("recovery");
+    address rescuer;
     string constant ARTIFACT = "out/StealthSweep7702.sol/StealthSweep7702.json";
     bytes32 constant NONCE_SLOT = bytes32(uint256(keccak256("ephemeral.stealth.sweep7702.nonce")) - 1);
     bytes32 constant RECOVERY_SLOT = bytes32(uint256(keccak256("ephemeral.stealth.sweep7702.recovery")) - 1);
@@ -95,6 +160,7 @@ contract Sweep7851AtomicTest is Base {
         _baseSetUp();
         harness = new SelfDelegate7851Harness();
         sweeper = new AtomicSweeper7851();
+        rescuer = address(new CanaryRescuer());
         vm.etch(canonical, vm.getDeployedCode(ARTIFACT)); // default-profile runtime, the pinned build
     }
 
@@ -144,6 +210,7 @@ contract Sweep7851AtomicTest is Base {
         j.sweepSig = _sig(pk, _sweepDigest(s, j.sweep));
         j.delegate = canonical;
         j.pin = EXPECTED_RUNTIME_CODEHASH;
+        j.canary = true;
         j.forceRevert = forceRevert;
     }
 
@@ -219,13 +286,17 @@ contract Sweep7851AtomicTest is Base {
         assembly { delegate := shr(96, mload(add(code, 35))) }
         assertEq(delegate, canonical);
         assertEq(delegate.codehash, EXPECTED_RUNTIME_CODEHASH, "EXTCODEHASH(delegate) == pin");
-        assertEq(uint256(vm.load(s, NONCE_SLOT)), 2, "setRecovery + sweep");
+        assertEq(uint256(vm.load(s, NONCE_SLOT)), 3, "setRecovery + sweep + canary");
         assertEq(address(uint160(uint256(vm.load(s, RECOVERY_SLOT)))), rescuer);
         assertEq(vm.getNonce(s), nonce1, "execution does not touch the authority nonce");
 
         // After the write the account is ECDSA-disabled: a second SETSELFDELEGATE only redelegates (0xef0101
-        // stays 0xef0101), and the harness never produces an 0xef0100 again.
+        // stays 0xef0101), and the harness never produces an 0xef0100 again. It still needs a fresh canary in the
+        // same transaction: one from an earlier transaction does not count (transient storage).
+        harness.runCanary(s);
+        vm.expectRevert(abi.encodeWithSelector(SelfDelegate7851Harness.CanaryMissing.selector, s));
         harness.setSelfDelegate(s, canonical, EXPECTED_RUNTIME_CODEHASH);
+        new CanaryThenSwitch().run(harness, s, canonical, EXPECTED_RUNTIME_CODEHASH, false);
         assertEq(harness.codeOf(s), abi.encodePacked(hex"ef0101", canonical));
     }
 
@@ -257,6 +328,101 @@ contract Sweep7851AtomicTest is Base {
         assertEq(harness.indicatorOf(k.account).length, 0);
     }
 
+    // ---------------------------------------------------------------- liveness canary and fork gate
+
+    /// No canary in the batch: SETSELFDELEGATE is refused and the whole batch (sweep included) rolls back.
+    function test_canary_missing_refusesAndRollsBack() public {
+        (uint256 pk, AtomicSweeper7851.Job memory j) = _job(310, false);
+        vm.signAndAttachDelegation(canonical, pk);
+        j.canary = false;
+        vm.prank(sponsor);
+        vm.expectRevert(abi.encodeWithSelector(SelfDelegate7851Harness.CanaryMissing.selector, j.account));
+        sweeper.run(harness, j);
+        assertEq(usdc.balanceOf(j.account), 30e6, "nothing swept");
+        assertEq(harness.indicatorOf(j.account).length, 0, "ECDSA not disabled");
+        assertEq(uint256(vm.load(j.account, RECOVERY_SLOT)), 0, "setRecovery rolled back too");
+    }
+
+    /// A recovery that cannot act (an EOA, i.e. just another ECDSA key) fails the canary.
+    function test_canary_recoveryCannotAct_fails() public {
+        (uint256 pk, AtomicSweeper7851.Job memory j) = _job(311, false);
+        vm.signAndAttachDelegation(canonical, pk);
+        j.rescuer = makeAddr("eoa-recovery");
+        j.recoverySig = _sig(pk, _recoveryDigest(j.account, j.rescuer, 0, j.recoveryDeadline));
+        vm.prank(sponsor);
+        vm.expectRevert(abi.encodeWithSelector(SelfDelegate7851Harness.CanaryFailed.selector, j.account));
+        sweeper.run(harness, j);
+        assertEq(usdc.balanceOf(j.account), 30e6);
+    }
+
+    /// A rescuer contract whose call reverts (dead recovery) fails the canary.
+    function test_canary_deadRecovery_fails() public {
+        (uint256 pk, AtomicSweeper7851.Job memory j) = _job(312, false);
+        vm.signAndAttachDelegation(canonical, pk);
+        j.rescuer = address(new DeadRescuer());
+        j.recoverySig = _sig(pk, _recoveryDigest(j.account, j.rescuer, 0, j.recoveryDeadline));
+        vm.prank(sponsor);
+        vm.expectRevert(abi.encodeWithSelector(SelfDelegate7851Harness.CanaryFailed.selector, j.account));
+        sweeper.run(harness, j);
+    }
+
+    /// A canary followed by another nonce-consuming step, or run in an earlier transaction, no longer counts.
+    function test_canary_staleAfterAnotherStep_orEarlierTx() public {
+        (uint256 pk, AtomicSweeper7851.Job memory j) = _job(313, false);
+        address s = j.account;
+        vm.signAndAttachDelegation(canonical, pk);
+        StealthSweep7702(payable(s)).setRecovery(j.rescuer, 0, j.recoveryDeadline, j.recoverySig);
+        CanaryThenSwitch b = new CanaryThenSwitch();
+
+        vm.expectRevert(abi.encodeWithSelector(SelfDelegate7851Harness.CanaryMissing.selector, s));
+        b.run(harness, s, canonical, EXPECTED_RUNTIME_CODEHASH, true); // canary, then another recovery step
+
+        harness.runCanary(s); // earlier transaction
+        assertEq(harness.canaryMark(s), 0, "transient: gone after the transaction");
+        vm.expectRevert(abi.encodeWithSelector(SelfDelegate7851Harness.CanaryMissing.selector, s));
+        harness.setSelfDelegate(s, canonical, EXPECTED_RUNTIME_CODEHASH);
+
+        b.run(harness, s, canonical, EXPECTED_RUNTIME_CODEHASH, false);
+        assertEq(harness.codeOf(s), abi.encodePacked(hex"ef0101", canonical));
+    }
+
+    /// Fork gate: on a chain where 0xA7 is not active the wallet refuses, and the batch rolls back.
+    function test_forkGate_notActive_refuses() public {
+        (uint256 pk, AtomicSweeper7851.Job memory j) = _job(314, false);
+        vm.signAndAttachDelegation(canonical, pk);
+        harness.setForkActive(block.chainid, false);
+        vm.prank(sponsor);
+        vm.expectRevert(abi.encodeWithSelector(SelfDelegate7851Harness.ForkNotActive.selector, block.chainid));
+        sweeper.run(harness, j);
+        assertEq(usdc.balanceOf(j.account), 30e6);
+        assertEq(harness.indicatorOf(j.account).length, 0);
+    }
+
+    /// Migration is per-chain: 0xef0101 on one chain says nothing about another, where the same ECDSA key still
+    /// controls the same address and the fork may not be active.
+    function test_perChain_migrationDoesNotCarryOver() public {
+        (uint256 pk, AtomicSweeper7851.Job memory j) = _job(315, false);
+        address s = j.account;
+        vm.signAndAttachDelegation(canonical, pk);
+        uint256 home = block.chainid;
+        vm.prank(sponsor);
+        sweeper.run(harness, j);
+        assertEq(harness.codeOf(s), abi.encodePacked(hex"ef0101", canonical), "migrated on the home chain");
+
+        SelfDelegate7851Harness other = new SelfDelegate7851Harness(); // the other chain's state
+        uint256 otherChain = home + 1;
+        vm.chainId(otherChain);
+        assertEq(other.codeOf(s), abi.encodePacked(hex"ef0100", canonical), "still ECDSA-enabled elsewhere");
+        assertFalse(other.forkActive(otherChain), "fork gate is per chain id");
+        CanaryThenSwitch b = new CanaryThenSwitch();
+        vm.expectRevert(abi.encodeWithSelector(SelfDelegate7851Harness.ForkNotActive.selector, otherChain));
+        b.run(other, s, canonical, EXPECTED_RUNTIME_CODEHASH, false);
+        other.setForkActive(otherChain, true);
+        b.run(other, s, canonical, EXPECTED_RUNTIME_CODEHASH, false); // its own canary, on its own chain
+        assertEq(other.codeOf(s), abi.encodePacked(hex"ef0101", canonical));
+        vm.chainId(home);
+    }
+
     /// chfast style forward-compatible restriction: EIP-7851 says contracts that cannot be upgraded must not
     /// rely on the 0xef0101 account's own code size or code hash (a later fork may let it hold regular code,
     /// e.g. SETCODEFROM of EIP-8298). The checks above only read the 23-byte indicator and the delegate's
@@ -280,6 +446,25 @@ contract Sweep7851AtomicTest is Base {
         address fresh = makeAddr("undelegated");
         vm.expectRevert(abi.encodeWithSelector(SelfDelegate7851Harness.IneligibleAccount.selector, bytes("")));
         h.setSelfDelegate(fresh, canonical, EXPECTED_RUNTIME_CODEHASH);
+    }
+}
+
+/// Canary and SETSELFDELEGATE in one transaction; optionally one more recovery step in between (must fail).
+contract CanaryThenSwitch {
+    function run(SelfDelegate7851Harness h, address account, address delegate, bytes32 pin, bool extraStep) external {
+        h.runCanary(account);
+        if (extraStep) {
+            StealthSweep7702 a = StealthSweep7702(payable(account));
+            CanaryRescuer(a.recovery()).ping(account, a.sweepNonce());
+        }
+        h.setSelfDelegate(account, delegate, pin);
+    }
+}
+
+/// Test-only: a recovery contract whose call always reverts.
+contract DeadRescuer {
+    function ping(address, uint256) external pure {
+        revert("dead");
     }
 }
 
