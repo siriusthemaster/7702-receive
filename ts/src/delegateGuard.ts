@@ -15,7 +15,7 @@
 // hash; glaux pins EXTCODEHASH(V) == SLH_VERIFIER_HASH): when the caller passes `pinnedCodeHashes`, the delegate's
 // keccak256(runtime code) must be one of them. An unknown hash is refused even if every address check passes and
 // even if the address is on nonEcdsaAllowlist: an address says where code is, a hash says which code it is.
-import { getAddress, isAddress, keccak256, type Address, type Hex } from "viem";
+import { getAddress, isAddress, keccak256, toFunctionSelector, type Address, type Hex } from "viem";
 
 /** Highest address treated as a precompile. 0x01..0x11 today, 0x0100 is P256VERIFY (EIP-7951). */
 export const PRECOMPILE_MAX = 0x0100n;
@@ -294,4 +294,96 @@ export async function assertVerifierPinned(verifier: string, opts: VerifierPinOp
     if (got !== k.valid) throw new UnpinnedVerifierError(verifier, "kat-failed", "kat " + i);
   }
   return { kind: "precompile", address: addr, katsPassed: kats.length };
+}
+
+
+// ---------------------------------------------------------------- delegate -> verifier pin (EXTCODEHASH)
+//
+// A delegate pinned by its own runtime code hash (assertSelfDelegateSafe) still calls out to a verifier. The
+// LeanSphincsOwner7702 delegates keep VERIFIER and VERIFIER_CODEHASH as immutables and revert while
+// EXTCODEHASH(VERIFIER) != VERIFIER_CODEHASH. A wallet should not sign an authorization to such a delegate while
+// that check already fails: the funds would sit until the account is re-delegated. So before signing:
+//   1. read VERIFIER() and VERIFIER_CODEHASH() from the delegate (eth_call),
+//   2. EXTCODEHASH of the verifier now (keccak256 of eth_getCode) must equal the delegate's VERIFIER_CODEHASH,
+//   3. and that hash must be one the caller reviewed (pinnedVerifierCodeHashes).
+// A verifier without code (protocol precompile) cannot be pinned this way and is refused here; use
+// assertVerifierPinned with known-answer tests for that case.
+
+export const VERIFIER_PIN_SELECTORS = {
+  VERIFIER: toFunctionSelector("VERIFIER()"),
+  VERIFIER_CODEHASH: toFunctionSelector("VERIFIER_CODEHASH()"),
+} as const;
+
+export type DelegateVerifierReason =
+  | "no-verifier-getters"
+  | "bad-getter-output"
+  | "verifier-no-code"
+  | "verifier-codehash-mismatch"
+  | "verifier-unreviewed";
+
+export class DelegateVerifierError extends Error {
+  constructor(public readonly delegate: string, public readonly reason: DelegateVerifierReason, detail = "") {
+    super("refusing EIP-7702 delegate " + delegate + ": " + reason + (detail ? " (" + detail + ")" : ""));
+    this.name = "DelegateVerifierError";
+  }
+}
+
+export interface DelegateVerifierPinOptions {
+  getCode: (address: Address) => Promise<Hex | undefined | null>;
+  /** eth_call(to, data) returning the raw output. */
+  call: (address: Address, data: Hex) => Promise<Hex>;
+  /** Reviewed verifier runtime code hashes. The delegate's VERIFIER_CODEHASH must be one of them. */
+  pinnedVerifierCodeHashes: readonly string[];
+}
+
+export type DelegateVerifierPin = { delegate: Address; verifier: Address; codeHash: Hex };
+
+/** True when the delegate's runtime code has PUSH4 for both getters (the LeanSphincsOwner7702 layout). */
+export function codeHasVerifierGetters(code: Hex): boolean {
+  const c = code.toLowerCase();
+  return c.includes("63" + VERIFIER_PIN_SELECTORS.VERIFIER.slice(2)) && c.includes("63" + VERIFIER_PIN_SELECTORS.VERIFIER_CODEHASH.slice(2));
+}
+
+/** Throws DelegateVerifierError unless EXTCODEHASH(delegate.VERIFIER()) == delegate.VERIFIER_CODEHASH() and that hash is reviewed. */
+export async function assertDelegateVerifierPinned(delegate: string, opts: DelegateVerifierPinOptions): Promise<DelegateVerifierPin> {
+  const d = getAddress(delegate);
+  const word = async (sel: Hex): Promise<Hex> => {
+    let raw: Hex;
+    try {
+      raw = await opts.call(d, sel);
+    } catch {
+      throw new DelegateVerifierError(delegate, "no-verifier-getters");
+    }
+    if (typeof raw !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(raw)) throw new DelegateVerifierError(delegate, "bad-getter-output", sel);
+    return raw.toLowerCase() as Hex;
+  };
+  const vWord = await word(VERIFIER_PIN_SELECTORS.VERIFIER);
+  if (vWord.slice(2, 26) !== "0".repeat(24) || BigInt(vWord) === 0n) throw new DelegateVerifierError(delegate, "bad-getter-output", "VERIFIER");
+  const verifier = getAddress("0x" + vWord.slice(26));
+  const pinned = await word(VERIFIER_PIN_SELECTORS.VERIFIER_CODEHASH);
+
+  const code = ((await opts.getCode(verifier)) ?? "0x").toLowerCase() as Hex;
+  if (code.length <= 2) throw new DelegateVerifierError(delegate, "verifier-no-code", verifier);
+  const now = runtimeCodeHash(code).toLowerCase() as Hex;
+  if (now !== pinned) throw new DelegateVerifierError(delegate, "verifier-codehash-mismatch", "got " + now + ", delegate pins " + pinned);
+  if (!lower(opts.pinnedVerifierCodeHashes).has(now)) throw new DelegateVerifierError(delegate, "verifier-unreviewed", now);
+  return { delegate: d, verifier, codeHash: now };
+}
+
+/**
+ * assertSelfDelegateSafe plus the verifier pin: when the delegate's code exposes VERIFIER() and
+ * VERIFIER_CODEHASH(), the verifier it calls must match right now. With requireVerifier, a delegate without the
+ * getters is refused as well.
+ */
+export async function assertSelfDelegateAndVerifierSafe(
+  delegate: string,
+  opts: DelegateGuardOptions & Omit<DelegateVerifierPinOptions, "getCode"> & { requireVerifier?: boolean },
+): Promise<{ delegate: Address; verifier: DelegateVerifierPin | null }> {
+  const addr = await assertSelfDelegateSafe(delegate, opts);
+  const code = ((await opts.getCode(addr)) ?? "0x") as Hex;
+  if (!codeHasVerifierGetters(code)) {
+    if (opts.requireVerifier) throw new DelegateVerifierError(delegate, "no-verifier-getters");
+    return { delegate: addr, verifier: null };
+  }
+  return { delegate: addr, verifier: await assertDelegateVerifierPinned(addr, opts) };
 }
