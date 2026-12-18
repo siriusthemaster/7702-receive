@@ -32,6 +32,7 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run build:erc8441-ts
+      - run: npm run typecheck
       - run: npm test
         env:
           SKIP_LIVE: "1"
