@@ -7,7 +7,7 @@ Required checks for every task: `./scripts/vendor.sh`, `(cd contracts && forge b
 
 ## T1: Fix the TypeScript typecheck error in eip7851Model.ts and add typecheck to CI
 
-- Status: open
+- Status: in progress (PR #18)
 - Why: `(cd ts && npm run typecheck)` fails on `master` (13 Dec 2026): `src/eip7851Model.ts(103,32): error TS2352: Conversion of type 'null' to type ...`, introduced with the EIP-7851 reference model in PR #6. CI does not run typecheck, so the failure went unnoticed.
 - Do: fix the cast without changing runtime behaviour (for example narrow `pending` before the cast, or cast through `unknown` only if the value is provably non-null). Then add `npm run typecheck` to the `typescript` job in `.github/workflows/ci.yml`.
 - Acceptance criteria:
