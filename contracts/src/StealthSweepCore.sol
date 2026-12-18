@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {StealthSweep7702} from "./vendor/StealthSweep7702.sol";
+import {EXPECTED_RUNTIME_CODEHASH} from "./vendor/StealthSweep7702CodeHash.sol";
 
 interface IERC20PermitMin {
     function balanceOf(address) external view returns (uint256);
@@ -54,10 +55,13 @@ abstract contract StealthSweepCore {
 
     address public immutable SWEEP_IMPL;
     address public immutable REGISTRY;
+    /// @notice Code hash of SWEEP_IMPL. Deployment and drain sweeps revert if the code there differs.
+    bytes32 public constant SWEEP_IMPL_CODEHASH = EXPECTED_RUNTIME_CODEHASH;
 
     event BatchSwept(address indexed account, uint256 drains, uint256 permits, address feeToken, uint256 fee, address sponsor);
 
     error NotDelegated(address stealth);
+    error DelegateCodeHashMismatch(bytes32 got, bytes32 pinned);
     error FeeTooHigh(uint256 fee, uint256 cap);
     error SponsorNotAllowed(address sponsor);
     error BadPolicy();
@@ -68,6 +72,7 @@ abstract contract StealthSweepCore {
     error Reentrancy();
 
     constructor(address sweepImpl, address registry) {
+        _checkSweepImplCode(sweepImpl);
         SWEEP_IMPL = sweepImpl;
         REGISTRY = registry;
     }
@@ -127,9 +132,16 @@ abstract contract StealthSweepCore {
         }
     }
 
+    function _checkSweepImplCode(address sweepImpl) private view {
+        bytes32 got = sweepImpl.codehash;
+        if (got != SWEEP_IMPL_CODEHASH) revert DelegateCodeHashMismatch(got, SWEEP_IMPL_CODEHASH);
+    }
+
     /// @dev A stealth-level fee with feeRecipient == 0 would pay msg.sender, which is this contract. Refuse it.
     function _sweepOne(SweepItem calldata d) internal {
         if (!isSweepDelegated(d.stealth)) revert NotDelegated(d.stealth);
+        // The designator names an address only; also check which code is there.
+        _checkSweepImplCode(SWEEP_IMPL);
         if (d.sweep.fee != 0 && d.sweep.feeRecipient == address(0)) revert FeeRecipientRequired(d.stealth);
         StealthSweep7702(payable(d.stealth)).sweep(d.sweep, d.sig);
     }

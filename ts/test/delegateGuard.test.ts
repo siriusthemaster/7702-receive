@@ -152,3 +152,16 @@ test("codehash pin: StealthSweep7702 forge artifact matches PINNED_RUNTIME_CODEH
     await refuses(assertSelfDelegateSafe(SWEEP, { ...codeMap({ [k]: irCode }), pinnedCodeHashes: [pin] }), "unpinned-codehash");
   }
 });
+
+test("codehash pin: code that changes at the same delegate address is refused with a clear error", async () => {
+  const k = SWEEP.toLowerCase();
+  const m: Record<string, Hex> = { [k]: WITH_RECOVERY };
+  const opts = { ...codeMap(m), pinnedCodeHashes: [runtimeCodeHash(WITH_RECOVERY)] };
+  assert.equal(await assertSelfDelegateSafe(SWEEP, opts), SWEEP);
+  m[k] = ECDSA_ONLY;
+  await assert.rejects(assertSelfDelegateSafe(SWEEP, opts), {
+    name: "UnsafeDelegateError",
+    reason: "unpinned-codehash",
+    message: `refusing EIP-7702 delegate ${SWEEP}: unpinned-codehash`,
+  });
+});
