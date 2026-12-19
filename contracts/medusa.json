@@ -1,14 +1,18 @@
 {
   "fuzzing": {
-    "workers": 0,
+    "workers": 4,
     "workerResetLimit": 50,
     "timeout": 60,
     "testLimit": 0,
     "callSequenceLength": 100,
     "corpusDirectory": "medusa-corpus",
     "coverageEnabled": true,
-    "deploymentOrder": [],
-    "targetContracts": [],
+    "deploymentOrder": [
+      "PrivateReceivePolicyInvariant"
+    ],
+    "targetContracts": [
+      "PrivateReceivePolicyInvariant"
+    ],
     "predeployedContracts": {},
     "constructorArgs": {},
     "deployerAddress": "0x30000",
@@ -66,12 +70,14 @@
     }
   },
   "compilation": {
-    "platform": "foundry",
+    "platform": "crytic-compile",
     "platformConfig": {
       "target": ".",
       "solcVersion": "",
       "exportDirectory": "",
-      "args": []
+      "args": [
+        "--foundry-compile-all"
+      ]
     }
   },
   "logging": {

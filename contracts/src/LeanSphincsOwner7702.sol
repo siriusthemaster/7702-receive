@@ -168,6 +168,7 @@ abstract contract LeanSphincsOwner7702Base {
             if (bal != 0) _transfer(s.tokens[i], s.to, bal);
         }
         if (s.sweepEth && address(this).balance != 0) {
+            // slither-disable-next-line arbitrary-send-eth -- s.to is authorized by the leanSPHINCS owner via _verifyPq
             (bool ok,) = s.to.call{value: address(this).balance}("");
             if (!ok) revert TransferFailed(address(0));
         }
@@ -199,6 +200,7 @@ abstract contract LeanSphincsOwner7702Base {
         if (pk.length != PK_LENGTH || sig.length != SIG_LENGTH) revert BadLength();
         bytes32 key = keccak256(pk);
         if (key != owner) revert WrongOwnerKey();
+        // slither-disable-next-line encode-packed-collision -- pk and sig lengths are strictly pinned to PK_LENGTH and SIG_LENGTH above
         (bool ok, bytes memory ret) = VERIFIER.staticcall(abi.encodePacked(key, digest, pk, sig));
         if (!ok || ret.length != 32 || abi.decode(ret, (uint256)) != 1) revert BadPqSignature();
     }

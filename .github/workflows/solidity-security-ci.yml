@@ -9,7 +9,7 @@ name: Solidity Security CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
   workflow_call:
 
@@ -19,6 +19,7 @@ permissions:
 
 env:
   FOUNDRY_PROFILE: default
+  MEDUSA_VERSION: v1.5.1
 
 jobs:
   foundry-test:
@@ -29,10 +30,18 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Foundry
-        uses: foundry-rs/setup-foundry@v1
+      - uses: actions/setup-node@v4
         with:
-          version: nightly
+          node-version: 22
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Vendor Solidity deps
+        run: |
+          if [ -f scripts/vendor.sh ]; then
+            bash scripts/vendor.sh
+          fi
 
       - name: Detect Foundry directory and run forge test
         run: |
@@ -46,7 +55,7 @@ jobs:
           fi
           cd "$WORKDIR"
           forge --version
-          forge build --sizes
+          forge build --sizes --skip 'test/**'
           forge test --no-match-test fork -vv
 
   halmos-symbolic:
@@ -57,10 +66,18 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Foundry
-        uses: foundry-rs/setup-foundry@v1
+      - uses: actions/setup-node@v4
         with:
-          version: nightly
+          node-version: 22
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Vendor Solidity deps
+        run: |
+          if [ -f scripts/vendor.sh ]; then
+            bash scripts/vendor.sh
+          fi
 
       - name: Set up Python & install Halmos
         uses: actions/setup-python@v5
@@ -82,7 +99,7 @@ jobs:
           fi
           cd "$WORKDIR"
           if grep -rq "function check_" test/; then
-            halmos --match-test "check_" --solver-timeout-assertion 60000 --statistics
+            halmos --solver-timeout-assertion 60000 --statistics
           else
             echo "No check_* symbolic tests found yet; add tests under test/halmos/."
           fi
@@ -95,20 +112,35 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Foundry
-        uses: foundry-rs/setup-foundry@v1
+      - uses: actions/setup-node@v4
         with:
-          version: nightly
+          node-version: 22
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Vendor Solidity deps
+        run: |
+          if [ -f scripts/vendor.sh ]; then
+            bash scripts/vendor.sh
+          fi
+
+      - name: Set up Python & install crytic-compile
+        uses: actions/setup-python@v5
         with:
-          go-version: "1.23"
+          python-version: "3.12"
+
+      - name: Install crytic-compile
+        run: pip install --upgrade crytic-compile
 
       - name: Install Medusa
         run: |
-          go install github.com/crytic/medusa@latest
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL "https://github.com/crytic/medusa/releases/download/${MEDUSA_VERSION}/medusa-linux-x64.tar.gz" -o /tmp/medusa.tar.gz
+          tar -xzf /tmp/medusa.tar.gz -C "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/medusa"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/medusa" --version
 
       - name: Run Medusa campaign (60s)
         run: |
@@ -135,10 +167,18 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Foundry
-        uses: foundry-rs/setup-foundry@v1
+      - uses: actions/setup-node@v4
         with:
-          version: nightly
+          node-version: 22
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Vendor Solidity deps
+        run: |
+          if [ -f scripts/vendor.sh ]; then
+            bash scripts/vendor.sh
+          fi
 
       - name: Set up Python & install Slither
         uses: actions/setup-python@v5
