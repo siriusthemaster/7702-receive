@@ -54,7 +54,8 @@ class FrameHalt extends Error {}
  */
 export function runTx(preCode: Hex, body: Op[], rootReverts = false): Outcome {
   const code = preCode.toLowerCase() as Hex;
-  let pending: Hex | null = null;
+  // Widened on purpose: exec() reassigns it from a closure, which TS control-flow narrowing does not see.
+  let pending = null as Hex | null;
   const attempts: Attempt[] = [];
 
   // returns "ended" when SETSELFDELEGATE ended the frame, "done" when the body ran to its end
@@ -100,7 +101,7 @@ export function runTx(preCode: Hex, body: Op[], rootReverts = false): Outcome {
   // Until the write, code(authority) is unchanged for every observer.
   const observedCodeDuringTx = code;
   const written = topLevel === "success" && pending !== null;
-  const finalCode = written ? (pending as Hex) : code;
+  const finalCode = written && pending !== null ? pending : code;
   return { topLevel, written, finalCode, observedCodeDuringTx, attempts };
 }
 
