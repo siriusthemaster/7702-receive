@@ -12,6 +12,7 @@
     "e2e:sepolia": "tsx e2e/sepolia.ts",
     "e2e:exit": "NETWORK=anvil tsx e2e/exit4337.ts",
     "e2e:exit:sepolia": "NETWORK=sepolia tsx e2e/exit4337.ts",
+    "demo:watch8141": "tsx e2e/watch8141-demo.ts",
     "erc7562:replay": "tsx e2e/erc7562/replay-geth.ts",
     "erc7562:local": "tsx e2e/erc7562/local-fixed.ts",
     "pp:withdraw": "tsx e2e/pp-withdraw.ts",
