@@ -19,7 +19,7 @@ Required checks for every task: `./scripts/vendor.sh`, `(cd contracts && forge b
 
 ## T2: Update the stale EIP-7851 vector proposal doc after cases 3 to 5
 
-- Status: in progress (PR #TBD)
+- Status: in progress (PR #21)
 - Why: `docs/EIP-7851-test-vectors-proposal.md` still says "Cases 3 to 5 follow from the EIP text and are not yet backed by a test." PR #6 added `ts/src/eip7851Model.ts`, `vectors/eip-7851/cases.json` (15 cases, c1 to c5e), `ts/test/eip7851Vectors.test.ts` and `contracts/test/aa/Sweep7851Cases.t.sol`.
 - Do: update the status paragraph to point to those files and say which cases they back, keeping the harness limit (revm cannot hold `0xef0101` code). Do not submit anything anywhere.
 - Acceptance criteria:
