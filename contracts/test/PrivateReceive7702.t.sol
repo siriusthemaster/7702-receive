@@ -5,6 +5,7 @@ import {Base} from "./Base.t.sol";
 import {StealthSweep7702} from "../src/vendor/StealthSweep7702.sol";
 import {StealthSweepCore} from "../src/StealthSweepCore.sol";
 import {PrivateReceive7702} from "../src/PrivateReceive7702.sol";
+import {EXPECTED_RUNTIME_CODEHASH} from "../src/vendor/StealthSweep7702CodeHash.sol";
 
 contract PrivateReceive7702Test is Base {
     PrivateReceive7702 delegateImpl;
@@ -166,6 +167,38 @@ contract PrivateReceive7702Test is Base {
         d[0] = StealthSweepCore.SweepItem(s, _sweep(address(drainImpl), main, _tokens1(), false, block.timestamp + 1), "");
         vm.expectRevert(abi.encodeWithSelector(StealthSweepCore.NotDelegated.selector, s));
         _acct().batchSweep(d, _noPermits(), StealthSweepCore.Fee(address(0), 0));
+    }
+
+    /// @dev The stealth stays delegated to drainImpl (0xef0100 || drainImpl), but the runtime code at drainImpl
+    /// is replaced. The batch must revert with DelegateCodeHashMismatch and move nothing.
+    function test_changedDelegateCodeReverts() public {
+        assertEq(address(drainImpl).codehash, EXPECTED_RUNTIME_CODEHASH, "setup uses the pinned build");
+        uint256 pk = _stealthPk(15);
+        address s = _fundStealth(pk, 100e6, 1 ether);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
+        d[0] = _item(pk, main, true);
+
+        bytes memory pinnedCode = address(drainImpl).code;
+        bytes memory other = hex"00"; // STOP: calling it succeeds and moves nothing
+        vm.etch(address(drainImpl), other);
+        assertTrue(_acct().isSweepDelegated(s), "designator still points at drainImpl");
+        vm.prank(sponsor);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                StealthSweepCore.DelegateCodeHashMismatch.selector, keccak256(other), EXPECTED_RUNTIME_CODEHASH
+            )
+        );
+        _acct().batchSweep(d, _noPermits(), StealthSweepCore.Fee(address(0), 0));
+        assertEq(usdc.balanceOf(s), 100e6);
+        assertEq(s.balance, 1 ether);
+        assertEq(usdc.balanceOf(main), 0);
+
+        // pinned code back at the same address: the same signed item sweeps
+        vm.etch(address(drainImpl), pinnedCode);
+        vm.prank(sponsor);
+        _acct().batchSweep(d, _noPermits(), StealthSweepCore.Fee(address(0), 0));
+        assertEq(usdc.balanceOf(main), 100e6);
+        assertEq(s.balance, 0);
     }
 
     function test_permitPathNoDelegationNeeded() public {

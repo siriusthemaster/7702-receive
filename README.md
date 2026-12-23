@@ -104,6 +104,14 @@ Proposed rules, enforced here and suggested for the SDK docs:
 4. The pool's depositor is the clone. `recovery` is set to the one-time stealth address, so only the key that owned the payment can `ragequit` the note back or `refund` a stuck balance. The clone address is deterministic from `params`, so nobody else can steer it.
 5. Withdrawal later goes through the pool's normal flow (`Entrypoint.relay` with a ZK proof). Forge shows a note withdrawing through `relay` with the test verifier.
 
+## What happens if the delegate code changes
+
+A one-time stealth EOA is delegated to `SWEEP_IMPL` (`StealthSweep7702`). Its `0xef0100` designator only names that address, so `batchSweep` also checks that the runtime code at `SWEEP_IMPL` is the reviewed build, `EXPECTED_RUNTIME_CODEHASH` in `contracts/src/vendor/StealthSweep7702CodeHash.sol`.
+
+- **On-chain.** Every drain item in `PrivateReceive7702.batchSweep`, `PrivateReceiveModule.batchSweep` and the `StealthSinkBatcher` sweeps goes through `StealthSweepCore._sweepOne`. If `SWEEP_IMPL.codehash` differs from the pin, the whole batch reverts with `DelegateCodeHashMismatch(got, pinned)` and nothing moves. Before this check, code that returns without doing anything (for example `STOP`) let the batch succeed while the funds stayed on the stealth address. Batches with permit items only do not call the delegate, so they skip the check. `contracts/test/PrivateReceive7702.t.sol` (`test_changedDelegateCodeReverts`) replaces the code at the delegate address and expects this revert.
+- **Wallet.** `assertSelfDelegateSafe` in `ts/src/delegateGuard.ts` refuses a delegate whose `keccak256(runtime code)` is not in `pinnedCodeHashes`, with `UnsafeDelegateError` and reason `unpinned-codehash`. Pass `pinnedCodeHashes: [PINNED_RUNTIME_CODEHASHES.StealthSweep7702]` to get this check.
+- **Updating the pin.** Any change to `StealthSweep7702.sol`, even a comment, changes the runtime hash. Rebuild with the default profile (solc 0.8.28, optimizer 10000 runs, evm prague), put `keccak256(deployedBytecode)` from `contracts/out/StealthSweep7702.sol/StealthSweep7702.json` into `EXPECTED_RUNTIME_CODEHASH` and into `PINNED_RUNTIME_CODEHASHES.StealthSweep7702`, and update the wallet allowlist. `Ecrecover8151Test.test_expectedRuntimeCodehash_matchesDefaultBuild` and `ts/test/delegateGuard.test.ts` fail while the pins and the build disagree. Contracts already deployed keep the old pin as a constant, so a new delegate build needs them redeployed, and stealth EOAs delegated to the old implementation have to be delegated again.
+
 ## Measured on anvil (this run)
 
 | Flow | Gas | Notes |
