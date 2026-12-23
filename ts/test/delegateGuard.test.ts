@@ -152,3 +152,22 @@ test("codehash pin: StealthSweep7702 forge artifact matches PINNED_RUNTIME_CODEH
     await refuses(assertSelfDelegateSafe(SWEEP, { ...codeMap({ [k]: irCode }), pinnedCodeHashes: [pin] }), "unpinned-codehash");
   }
 });
+
+// Issue #4: the delegate address stays the same, the code at it changes after the wallet accepted it.
+test("codehash pin: delegate code replaced at the same address is refused with unpinned-codehash", { skip: !existsSync(SWEEP_ART) }, async () => {
+  const code = JSON.parse(readFileSync(SWEEP_ART, "utf8")).deployedBytecode.object as Hex;
+  const k = SWEEP.toLowerCase();
+  const chain: Record<string, Hex> = { [k]: code };
+  const opts = { ...codeMap(chain), pinnedCodeHashes: [PINNED_RUNTIME_CODEHASHES.StealthSweep7702] };
+  assert.equal(await assertSelfDelegateSafe(SWEEP, opts), SWEEP);
+
+  chain[k] = flipByte(code, 10);
+  await assert.rejects(assertSelfDelegateSafe(SWEEP, opts), {
+    name: "UnsafeDelegateError",
+    reason: "unpinned-codehash",
+    message: `refusing EIP-7702 delegate ${SWEEP}: unpinned-codehash`,
+  });
+
+  chain[k] = code;
+  assert.equal(await assertSelfDelegateSafe(SWEEP, opts), SWEEP);
+});

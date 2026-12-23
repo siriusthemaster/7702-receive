@@ -28,6 +28,9 @@ contract Kernel4337Test is Base {
 
     function setUp() public {
         _baseSetUp();
+        // This file compiles StealthSweep7702 via-ir (it pulls in src/aa), a different runtime from the pinned
+        // default-profile build, so put the pinned runtime at the delegate address.
+        vm.etch(address(drainImpl), vm.getDeployedCode("out/StealthSweep7702.sol/StealthSweep7702.json"));
         ep = new EntryPoint();
         factory = new KernelFactory(new KernelUUPS(IEntryPoint(address(ep))), new KernelImmutableECDSA(IEntryPoint(address(ep))));
         module = new PrivateReceiveModule(address(drainImpl), address(registry));

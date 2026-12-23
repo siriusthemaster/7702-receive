@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {StealthSweep7702} from "./vendor/StealthSweep7702.sol";
+import {EXPECTED_RUNTIME_CODEHASH} from "./vendor/StealthSweep7702CodeHash.sol";
 
 interface IERC20PermitMin {
     function balanceOf(address) external view returns (uint256);
@@ -58,6 +59,7 @@ abstract contract StealthSweepCore {
     event BatchSwept(address indexed account, uint256 drains, uint256 permits, address feeToken, uint256 fee, address sponsor);
 
     error NotDelegated(address stealth);
+    error DelegateCodeHashMismatch(bytes32 got, bytes32 pinned);
     error FeeTooHigh(uint256 fee, uint256 cap);
     error SponsorNotAllowed(address sponsor);
     error BadPolicy();
@@ -130,6 +132,9 @@ abstract contract StealthSweepCore {
     /// @dev A stealth-level fee with feeRecipient == 0 would pay msg.sender, which is this contract. Refuse it.
     function _sweepOne(SweepItem calldata d) internal {
         if (!isSweepDelegated(d.stealth)) revert NotDelegated(d.stealth);
+        // The designator names SWEEP_IMPL by address only; also require the reviewed runtime code there.
+        bytes32 got = SWEEP_IMPL.codehash;
+        if (got != EXPECTED_RUNTIME_CODEHASH) revert DelegateCodeHashMismatch(got, EXPECTED_RUNTIME_CODEHASH);
         if (d.sweep.fee != 0 && d.sweep.feeRecipient == address(0)) revert FeeRecipientRequired(d.stealth);
         StealthSweep7702(payable(d.stealth)).sweep(d.sweep, d.sig);
     }
