@@ -30,6 +30,7 @@ import {
   type Mode,
   type SponsorPolicy,
 } from "./frames8141.js";
+import type { FlowStatus } from "./flowStatus.js";
 
 // ------------------------------------------------------------------ minimal WebSocket JSON-RPC
 
@@ -244,6 +245,8 @@ export type WatcherConfig = {
   fee: bigint;
   submit: FrameSubmitter;
   onEvent?: (e: WatchEvent) => void;
+  /** Optional forward-only status line (D-105). Block numbers are its clock; each head runs its stuck check. */
+  status?: FlowStatus;
 };
 
 export type Watcher = { stop: () => Promise<void>; idle: () => Promise<void> };
@@ -267,6 +270,8 @@ export async function startSweepWatcher(c: WatcherConfig): Promise<Watcher> {
       { blockHash: head.hash, address: c.announcer, topics: [ANNOUNCEMENT_TOPIC, SCHEME_1] },
     ]);
     emit({ kind: "head", head, announcements: logs.length });
+    const at = Number(head.number);
+    c.status?.onTick(at);
     for (const l of logs) {
       const { args } = decodeEventLog({ abi: [announcementEvent], topics: l.topics as [Hex, ...Hex[]], data: l.data });
       const viewTag = args.metadata.length >= 4 ? parseInt(args.metadata.slice(2, 4), 16) : undefined;
@@ -276,12 +281,13 @@ export async function startSweepWatcher(c: WatcherConfig): Promise<Watcher> {
       if (seen.has(stealthAddress)) continue;
       seen.add(stealthAddress);
       emit({ kind: "match", head, stealthAddress });
+      c.status?.advance("sweep", stealthAddress, "seen", at);
       const stealthKey = stealthPrivateKey(c.keys.pSpend, r.sharedHash!);
       if (getAddress(stealthAddressFrom(c.keys.PSpend, r.sharedHash!)) !== stealthAddress) throw new Error("derived address mismatch");
-      const at = { blockHash: head.hash };
+      const atBlock = { blockHash: head.hash };
       const [balHex, nonceHex] = await Promise.all([
-        c.rpc.request<Hex>("eth_call", [{ to: c.token, data: encodeFunctionData({ abi: erc20, functionName: "balanceOf", args: [stealthAddress] }) }, at]),
-        c.rpc.request<Hex>("eth_getTransactionCount", [stealthAddress, at]),
+        c.rpc.request<Hex>("eth_call", [{ to: c.token, data: encodeFunctionData({ abi: erc20, functionName: "balanceOf", args: [stealthAddress] }) }, atBlock]),
+        c.rpc.request<Hex>("eth_getTransactionCount", [stealthAddress, atBlock]),
       ]);
       try {
         const plan = await planSponsoredSweep({
@@ -295,10 +301,15 @@ export async function startSweepWatcher(c: WatcherConfig): Promise<Watcher> {
           sponsor: c.sponsor,
           fee: c.fee,
         });
+        c.status?.onRequest("sweep", stealthAddress, at);
         const { txHash } = await c.submit(plan.raw);
+        c.status?.advance("sweep", stealthAddress, "submitted", at, txHash);
         emit({ kind: "submitted", head, stealthAddress, txHash, amount: plan.amount, fee: c.fee });
       } catch (e) {
-        if (e instanceof SweepSkipped || e instanceof FrameTxInvalid) emit({ kind: "skipped", head, stealthAddress, reason: e.message });
+        if (e instanceof SweepSkipped || e instanceof FrameTxInvalid) {
+          c.status?.advance("sweep", stealthAddress, "failed", at, e.message);
+          emit({ kind: "skipped", head, stealthAddress, reason: e.message });
+        }
         else throw e;
       }
     }
