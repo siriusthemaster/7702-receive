@@ -37,3 +37,13 @@ Limit: anvil has no EIP-8141 and rejects the 0x06 transaction (`Failed to decode
 ## Not modelled
 
 Gas accounting, state gas (EIP-8037), the mempool validation-trace rules, the canonical paymaster exception, and real EVM execution of `APPROVE`. Both PRs can still change; rerun `npx tsx --test test/frames8141.test.ts` against the PR head before citing results.
+
+## Mainnet fork end to end (D-106)
+
+`ts/e2e/fork7702-8141.ts` (`FORK_URL=<mainnet rpc> npm run e2e:fork8141`, test `ts/test/fork7702-8141.test.ts`, skipped unless `FORK_URL` is set). anvil forks mainnet on 127.0.0.1 with `--chain-id 31337`, so nothing signed in the run is valid on mainnet; the fork URL is only read from. Keys are throwaway keys from fixed labels.
+
+1. A one-time ERC-5564 address that starts empty (0 ETH, 0 USDC, no code, nonce 0 at the parent block of the payment) receives 100 mainnet USDC from a payer and is announced on the canonical announcer. The receiver finds it from the Announcement log with the view key and derives the one-time key.
+2. The sponsored sweep is built as the split EIP-8141 frame transaction above and accepted by `LocalFrameSink` (payer = the sponsor VERIFY frame). anvil rejects the 0x06 bytes, so the same sweep runs as its EIP-7702 form: one type-4 transaction from the sponsor with the one-time key's authorization and a call to `PinnedSweepEntry7702.sweep`. The entry checks what the VERIFY frames decide: the account carries a designator whose code hash equals the pinned `StealthSweep7702` runtime hash, and a non-zero fee goes to the submitting sponsor. The stealth EOA ends with 0 ETH and 0 USDC; the receiver gets 99 USDC, the sponsor 1 USDC, and the sponsor's ETH spend equals `gasUsed * effectiveGasPrice` of that transaction.
+3. Negative cases, each a mined transaction with status 0, funds left in place: a replayed nonce-0 authorization after the account cleared its delegation (`NotDelegated`, the node skipped the tuple), an authorization for chain id 31338 (`NotDelegated`; the same Sweep with an authorization for 31337 then succeeds), and a delegate whose code changed after the authorization was signed (`DelegateCodeHashMismatch`; the authorization still applied, only the pin refuses).
+
+Gas per path is written to `ts/e2e/fork7702-8141-gas.json` (receipt `gasUsed`, local fork, one run; EIP-8141 gas is not measured because no client here executes 0x06).
