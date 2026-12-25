@@ -172,5 +172,6 @@ npm run e2e:exit                                 # gasless 7702 + 4337 exit on a
 NETWORK=sepolia CONFIRM_NETWORK=11155111 SEPOLIA_RPC_URL=... npm run e2e:exit:sepolia   # needs the demo deployer funded
 npm run e2e                                      # needs anvil on PATH, spawns its own on a random port
 npm run demo:watch8141                           # newHeads watcher to sponsored EIP-8141 sweep on anvil (frame tx checked by local model only, see docs/EIP-8141-sweep-sponsor.md)
+npm run proof:dryrun                             # D-107 Option A proof harness: FORK_URL=<rpc> dry run on an anvil mainnet fork; see docs/mainnet-sweep-proof.md
 ../scripts/check-sweep-format.sh                 # vendored StealthSweep7702 == SDK 0.3.0
 ```
