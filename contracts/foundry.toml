@@ -8,6 +8,7 @@ evm_version = "prague"
 optimizer = true
 optimizer_runs = 10000
 ast = true # halmos needs the AST in every artifact, even when it reuses a cached build
+dynamic_test_linking = false # halmos cannot run the vm.deployCode calls forge writes in place of `new` when this is on
 ffi = true # test/pp/RealProof.t.sol calls the Privacy Pools snarkjs helpers
 fs_permissions = [
   { access = "read", path = "/workspace/vit/privacy-pools/packages/contracts/test/helper" },
