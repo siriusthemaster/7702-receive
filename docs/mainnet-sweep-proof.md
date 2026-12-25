@@ -40,3 +40,11 @@ Canonical JSON: keys sorted, bigints as decimal strings, two-space indent, trail
 2. `npm run proof:preflight` with `DELEGATE`, `ENTRY`, `STEALTH`, `SPONSOR` until `ready` is true.
 3. Sirius signs the stealth authorization (chain id 1, nonce from the preflight) and the Sweep, and sends the type-4 transaction himself.
 4. `npm run proof:prove` with the tx hash; publish the tx hash together with the artifact and its `digest`.
+
+## What proofs and tests do not cover
+
+- The dry run is one anvil fork at one block, with throwaway keys and a freshly deployed copy of the delegate and entry. It shows the harness checks work on that state. It is not a statement about the state of mainnet at any other block.
+- `preflight` and `prove` are read only. The harness never sends a mainnet transaction, so mainnet inclusion of the type-4 sweep is not measured yet. Any hash it proves is one Sirius sent with his own tooling.
+- The checks cover what is listed above (code hash pin, designator, events, balances). They do not cover token behaviour that changes later, such as upgrades, blacklists or transfer fees, and they were run for ETH, USDT, USDC and DAI only.
+- The Halmos proofs and Foundry invariants run against the contracts, not against this script. They model 7702 designators in a limited way, see the README section of the same name and `contracts/test/halmos/*.t.sol`.
+- No deployed contract is confirmed verified on Etherscan or Sourcify, see `docs/VERIFICATION.md`.
