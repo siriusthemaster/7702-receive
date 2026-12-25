@@ -63,9 +63,21 @@ export function checkAnnouncement(
   keys: { pView: Hex; PSpend: Hex },
   ann: { stealthAddress: string; ephemeralPublicKey: Hex; viewTag?: number },
 ): { match: boolean; sharedHash?: Hex } {
-  const sh = shared(hexToBytes(strip(keys.pView)), ann.ephemeralPublicKey);
+  // Anyone can announce, so the ephemeral key and stealth address come from untrusted logs. A key that is not a valid
+  // secp256k1 point (wrong length, bad prefix, off-curve, not hex) or a missing address is a clean miss, never a throw,
+  // so one bad announcement cannot stop a scan. The receiver's own keys are parsed outside the try and still throw.
+  const PSpend = secp256k1.ProjectivePoint.fromHex(strip(keys.PSpend));
+  const pView = hexToBytes(strip(keys.pView));
+  let sh: Uint8Array;
+  try {
+    if (typeof ann.ephemeralPublicKey !== "string" || typeof ann.stealthAddress !== "string") return { match: false };
+    sh = shared(pView, ann.ephemeralPublicKey);
+  } catch {
+    return { match: false };
+  }
   if (ann.viewTag !== undefined && sh[0] !== ann.viewTag) return { match: false };
-  const P = secp256k1.ProjectivePoint.fromHex(strip(keys.PSpend)).add(G.multiply(big(sh)));
+  const P = PSpend.add(G.multiply(big(sh)));
+  // P at infinity would need s_h = -p_spend mod n: not reachable for a sender who does not hold p_spend.
   const match = pointToAddress(P).toLowerCase() === ann.stealthAddress.toLowerCase();
   return match ? { match, sharedHash: hx(sh) } : { match: false };
 }
