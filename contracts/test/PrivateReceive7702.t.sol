@@ -174,11 +174,38 @@ contract PrivateReceive7702Test is Base {
         usdc.mint(s, 50e6);
         StealthSweepCore.PermitItem[] memory p = new StealthSweepCore.PermitItem[](1);
         p[0] = _permitItem(pk, main, 50e6);
-        vm.prank(sponsor);
-        _acct().batchSweep(_noDrains(), p, StealthSweepCore.Fee(address(usdc), 0.5e6));
-        assertEq(usdc.balanceOf(main), 49.5e6);
-        assertEq(usdc.balanceOf(sponsor), 0.5e6);
+        vm.prank(main);
+        _acct().batchSweep(_noDrains(), p, StealthSweepCore.Fee(address(0), 0));
+        assertEq(usdc.balanceOf(main), 50e6);
         assertEq(s.code.length, 0);
+    }
+
+    function test_high02_permissionlessPermitPullReverts() public {
+        // Victim has a pre-existing ERC-20 allowance to main EOA.
+        address victim = makeAddr("victim");
+        address attacker = makeAddr("attacker");
+        usdc.mint(victim, 100e6);
+        vm.prank(victim);
+        usdc.approve(main, 100e6);
+
+        // Unauthenticated attacker supplies garbage permit signature hoping try/catch swallows it
+        // and transferFrom pulls victim's allowance to extract feeCapBps.
+        StealthSweepCore.PermitItem[] memory p = new StealthSweepCore.PermitItem[](1);
+        p[0] = StealthSweepCore.PermitItem({
+            stealth: victim,
+            token: address(usdc),
+            value: 100e6,
+            deadline: block.timestamp + 1 hours,
+            v: 27,
+            r: bytes32(0),
+            s: bytes32(0)
+        });
+        vm.prank(attacker);
+        vm.expectRevert(PrivateReceive7702.PermitNeedsAccount.selector);
+        _acct().batchSweep(_noDrains(), p, StealthSweepCore.Fee(address(usdc), 1e6));
+        assertEq(usdc.balanceOf(victim), 100e6);
+        assertEq(usdc.balanceOf(attacker), 0);
+        assertEq(usdc.balanceOf(main), 0);
     }
 
     function test_frontRunPermitDoesNotBrick() public {
@@ -189,6 +216,7 @@ contract PrivateReceive7702Test is Base {
         usdc.permit(it.stealth, main, it.value, it.deadline, it.v, it.r, it.s); // griefer submits first
         StealthSweepCore.PermitItem[] memory p = new StealthSweepCore.PermitItem[](1);
         p[0] = it;
+        vm.prank(main);
         _acct().batchSweep(_noDrains(), p, StealthSweepCore.Fee(address(0), 0));
         assertEq(usdc.balanceOf(main), 50e6);
     }
@@ -207,6 +235,7 @@ contract PrivateReceive7702Test is Base {
         usdc.mint(vm.addr(pk2), 20e6);
         StealthSweepCore.PermitItem[] memory p = new StealthSweepCore.PermitItem[](1);
         p[0] = _permitItem(pk2, main, 20e6);
+        vm.prank(main);
         _acct().batchSweep(d, p, StealthSweepCore.Fee(address(0), 0));
         assertEq(usdc.balanceOf(main), 30e6);
         assertEq(dai.balanceOf(main), 5e6);

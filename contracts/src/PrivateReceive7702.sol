@@ -14,6 +14,7 @@ contract PrivateReceive7702 is StealthSweepCore {
     bytes32 private constant POLICY_SLOT = bytes32(uint256(keccak256("ephemeral.private.receive7702.policy")) - 1);
 
     error OnlySelf();
+    error PermitNeedsAccount();
 
     constructor(address sweepImpl, address registry) StealthSweepCore(sweepImpl, registry) {}
 
@@ -56,6 +57,7 @@ contract PrivateReceive7702 is StealthSweepCore {
         external
         nonReentrant
     {
+        if (permits.length != 0 && msg.sender != address(this)) revert PermitNeedsAccount();
         uint256 before = _balance(address(this), fee.token);
         _pull(address(this), drains, permits, address(this));
         uint256 swept = _balance(address(this), fee.token) - before;

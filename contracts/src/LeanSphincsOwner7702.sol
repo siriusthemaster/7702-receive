@@ -206,6 +206,7 @@ abstract contract LeanSphincsOwner7702Base {
     }
 
     function _validEcdsa(bytes32 digest, bytes calldata sig) private view returns (bool) {
+        if (!_ecdsaCodeOk(address(this))) return false;
         if (sig.length != 65) return false;
         bytes32 r = bytes32(sig[0:32]);
         bytes32 ss = bytes32(sig[32:64]);
@@ -214,6 +215,18 @@ abstract contract LeanSphincsOwner7702Base {
         if (uint256(ss) > HALF_N) return false;
         address signer = ecrecover(digest, v, r, ss);
         return signer != address(0) && signer == address(this);
+    }
+
+    /// @dev True when raw code is empty or exactly `0xef0100 || delegate` (EIP-7702). Does not follow the delegate.
+    function _ecdsaCodeOk(address a) private view returns (bool) {
+        bytes memory c = a.code;
+        if (c.length == 0) return true;
+        if (c.length != 23) return false;
+        bytes32 w;
+        assembly {
+            w := mload(add(c, 32))
+        }
+        return bytes3(w) == 0xef0100;
     }
 
     function _transfer(address token, address to, uint256 amount) private {
