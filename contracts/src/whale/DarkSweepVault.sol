@@ -148,9 +148,12 @@ contract DarkSweepVault {
         if (token.code.length == 0) revert TokenNotContract();
         if (amount == 0) revert ZeroAmount();
 
+        // Guarded by nonReentrant; balance-delta accounting is intentional for fee-on-transfer tokens.
         uint256 beforeBal = IERC20Minimal(token).balanceOf(address(this));
+        // slither-disable-next-line reentrancy-balance
         _safeTransferFrom(token, msg.sender, address(this), amount);
         uint256 afterBal = IERC20Minimal(token).balanceOf(address(this));
+        // slither-disable-next-line reentrancy-balance
         if (afterBal <= beforeBal) revert ZeroAmount();
         uint256 received = afterBal - beforeBal;
 
@@ -266,6 +269,8 @@ contract DarkSweepVault {
     function _payout(address token, address to, uint256 amount) internal {
         if (amount == 0) return;
         if (token == address(0)) {
+            // Only called after CEI state updates in nonReentrant functions authenticated by msg.sender or EIP-712 stealth signature.
+            // slither-disable-next-line arbitrary-send-eth
             (bool ok,) = to.call{value: amount}("");
             if (!ok) revert EthTransferFailed();
         } else {

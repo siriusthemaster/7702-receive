@@ -12,9 +12,9 @@ contract DarkSweepHandler is Test {
     constructor(DarkSweepVault _vault, address _dest) {
         vault = _vault;
         dest = _dest;
-        stealths.push(makeAddr("s0"));
-        stealths.push(makeAddr("s1"));
-        stealths.push(makeAddr("s2"));
+        stealths.push(address(0x5001));
+        stealths.push(address(0x5002));
+        stealths.push(address(0x5003));
     }
 
     function depositEth(uint256 idxSeed, uint96 amount) external {
@@ -54,8 +54,8 @@ contract DarkSweepVaultInvariantTest is Test {
     DarkSweepHandler handler;
 
     function setUp() public {
-        vault = new DarkSweepVault(makeAddr("admin"));
-        handler = new DarkSweepHandler(vault, makeAddr("cold"));
+        vault = new DarkSweepVault(address(0xA11CE));
+        handler = new DarkSweepHandler(vault, address(0xC01D));
         targetContract(address(handler));
     }
 
