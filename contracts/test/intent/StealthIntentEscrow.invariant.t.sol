@@ -23,9 +23,9 @@ contract EscrowHandler is Test {
 
     constructor(StealthIntentEscrow _escrow) {
         escrow = _escrow;
-        payer = makeAddr("invPayer");
-        solver1 = makeAddr("invSolver1");
-        solver2 = makeAddr("invSolver2");
+        payer = address(0x1001);
+        solver1 = address(0x1002);
+        solver2 = address(0x1003);
     }
 
     function open(uint96 amount, uint32 ttl) external {
@@ -35,7 +35,7 @@ contract EscrowHandler is Test {
         vm.prank(payer);
         bytes32 id = escrow.openEthIntent{value: amount}(
             8453,
-            makeAddr("stealth"),
+            address(0x1004),
             keccak256(abi.encode(intentIds.length)),
             amount,
             uint64(block.timestamp + ttl)

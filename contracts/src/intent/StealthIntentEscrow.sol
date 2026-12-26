@@ -218,14 +218,15 @@ contract StealthIntentEscrow {
 
         it.status = IntentStatus.REFUNDED;
         it.solverBond = 0;
+        totalLockedEth -= total;
 
         emit IntentRefunded(intentId, payer, refundAmt, slashedBond);
 
+        // slither-disable-next-line arbitrary-send-eth
         (bool ok,) = payer.call{value: total}("");
-        if (ok) {
-            totalLockedEth -= total;
-        } else {
+        if (!ok) {
             // Fallback to pull credit if payer cannot receive ETH directly.
+            totalLockedEth += total;
             pendingWithdrawals[payer] += total;
             emit PendingCredited(payer, total);
         }
@@ -246,6 +247,8 @@ contract StealthIntentEscrow {
 
     function _sendEth(address to, uint256 amount) internal {
         if (amount == 0) return;
+        // Only called after CEI state updates in nonReentrant settleIntent (proof-verified) and withdrawPending (msg.sender balance).
+        // slither-disable-next-line arbitrary-send-eth
         (bool ok,) = to.call{value: amount}("");
         if (!ok) revert EthTransferFailed();
     }
