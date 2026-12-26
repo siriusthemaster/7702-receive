@@ -5,6 +5,7 @@ import {Base} from "./Base.t.sol";
 import {StealthSweep7702} from "../src/vendor/StealthSweep7702.sol";
 import {StealthSweepCore} from "../src/StealthSweepCore.sol";
 import {PrivateReceive7702} from "../src/PrivateReceive7702.sol";
+import {EXPECTED_RUNTIME_CODEHASH} from "../src/vendor/StealthSweep7702CodeHash.sol";
 
 contract PrivateReceive7702Test is Base {
     PrivateReceive7702 delegateImpl;
@@ -166,6 +167,32 @@ contract PrivateReceive7702Test is Base {
         d[0] = StealthSweepCore.SweepItem(s, _sweep(address(drainImpl), main, _tokens1(), false, block.timestamp + 1), "");
         vm.expectRevert(abi.encodeWithSelector(StealthSweepCore.NotDelegated.selector, s));
         _acct().batchSweep(d, _noPermits(), StealthSweepCore.Fee(address(0), 0));
+    }
+
+    /// The delegate address keeps its place in the 0xef0100 designator, but the code behind it changes.
+    function test_changedDelegateCodeReverts() public {
+        // Put the pinned default-profile build at the delegate address before the account pins it.
+        vm.etch(address(drainImpl), vm.getDeployedCode("out/StealthSweep7702.sol/StealthSweep7702.json"));
+        delegateImpl = new PrivateReceive7702(address(drainImpl), address(registry));
+        vm.signAndAttachDelegation(address(delegateImpl), mainPk);
+        assertEq(_acct().SWEEP_IMPL_CODEHASH(), EXPECTED_RUNTIME_CODEHASH);
+
+        uint256 pk = _stealthPk(15);
+        address s = _fundStealth(pk, 100e6, 1 ether);
+        StealthSweepCore.SweepItem[] memory d = new StealthSweepCore.SweepItem[](1);
+        d[0] = _item(pk, main, true);
+
+        bytes memory other = hex"00"; // STOP: a call to it would succeed and move nothing
+        vm.etch(address(drainImpl), other);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                StealthSweepCore.DelegateCodeHashMismatch.selector, keccak256(other), EXPECTED_RUNTIME_CODEHASH
+            )
+        );
+        vm.prank(sponsor);
+        _acct().batchSweep(d, _noPermits(), StealthSweepCore.Fee(address(0), 0));
+        assertEq(usdc.balanceOf(s), 100e6);
+        assertEq(s.balance, 1 ether);
     }
 
     function test_permitPathNoDelegationNeeded() public {

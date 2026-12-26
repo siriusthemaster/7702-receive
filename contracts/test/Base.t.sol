@@ -23,6 +23,10 @@ abstract contract Base is Test {
         vm.deal(sponsor, 1 ether);
     }
 
+    function _deployPinnedSweepImpl() internal returns (StealthSweep7702) {
+        return StealthSweep7702(payable(vm.deployCode("out/StealthSweep7702.sol/StealthSweep7702.json")));
+    }
+
     function _stealthPk(uint256 i) internal pure returns (uint256) {
         return uint256(keccak256(abi.encode("one-time stealth", i))) % (type(uint128).max) + 1;
     }
