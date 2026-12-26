@@ -143,9 +143,9 @@ contract Erc1271Ecdsa7702Test is Test {
     }
 
     function test_ourDelegate_PrivateReceive7702_no1271() public {
-        StealthSweep7702 sw = new StealthSweep7702();
+        address sw = vm.deployCode("out/StealthSweep7702.sol/StealthSweep7702.json");
         _ourDelegateCase(
-            address(new PrivateReceive7702(address(sw), address(new ERC6538Registry()))), "PrivateReceive7702"
+            address(new PrivateReceive7702(sw, address(new ERC6538Registry()))), "PrivateReceive7702"
         );
     }
 

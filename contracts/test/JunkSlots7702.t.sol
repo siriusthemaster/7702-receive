@@ -47,6 +47,7 @@ contract JunkSlots7702Test is Base {
 
     function setUp() public {
         _baseSetUp();
+        drainImpl = _deployPinnedSweepImpl();
         delegateImpl = new PrivateReceive7702(address(drainImpl), address(registry));
         prev = new LowSlotDelegate();
         main = vm.addr(mainPk);

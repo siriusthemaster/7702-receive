@@ -28,6 +28,7 @@ contract Kernel4337Test is Base {
 
     function setUp() public {
         _baseSetUp();
+        drainImpl = _deployPinnedSweepImpl();
         ep = new EntryPoint();
         factory = new KernelFactory(new KernelUUPS(IEntryPoint(address(ep))), new KernelImmutableECDSA(IEntryPoint(address(ep))));
         module = new PrivateReceiveModule(address(drainImpl), address(registry));
