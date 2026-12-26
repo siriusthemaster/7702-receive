@@ -40,6 +40,10 @@ contract StealthIntentEscrow {
         IntentStatus status;
     }
 
+    /// @notice Window after `deadline` during which a solver that filled on the target chain at or before
+    ///         `deadline` can still land its cross-chain settlement proof. `refundExpired` is locked until it ends.
+    uint64 public constant SETTLEMENT_GRACE_PERIOD = 1 days;
+
     IFillProofVerifier public immutable verifier;
     uint256 public immutable minSolverBond;
 
@@ -76,6 +80,7 @@ contract StealthIntentEscrow {
     error InvalidStatus();
     error InsufficientBond();
     error NotExpired();
+    error SettlementWindowClosed();
     error InvalidFillProof();
     error UnauthorizedSolver();
     error EthTransferFailed();
@@ -168,6 +173,9 @@ contract StealthIntentEscrow {
         Intent storage it = intents[intentId];
         if (it.status != IntentStatus.OPEN && it.status != IntentStatus.CLAIMED) revert InvalidStatus();
         if (solver == address(0)) revert ZeroAddress();
+        // Settlement stays open through the grace period that follows `deadline`, and closes exactly when
+        // `refundExpired` opens, so a refund can never race an in-flight settlement proof.
+        if (block.timestamp >= refundAfter(it.deadline)) revert SettlementWindowClosed();
         if (it.status == IntentStatus.CLAIMED && solver != it.claimedSolver && block.timestamp < it.claimExpiry) {
             revert UnauthorizedSolver();
         }
@@ -209,7 +217,7 @@ contract StealthIntentEscrow {
     function refundExpired(bytes32 intentId) external nonReentrant {
         Intent storage it = intents[intentId];
         if (it.status != IntentStatus.OPEN && it.status != IntentStatus.CLAIMED) revert InvalidStatus();
-        if (block.timestamp < it.deadline) revert NotExpired();
+        if (block.timestamp < refundAfter(it.deadline)) revert NotExpired();
 
         uint256 refundAmt = it.originAmount;
         uint256 slashedBond = it.solverBond;
@@ -231,6 +239,12 @@ contract StealthIntentEscrow {
             pendingWithdrawals[payer] += total;
             emit PendingCredited(payer, total);
         }
+    }
+
+    /// @notice First timestamp at which `refundExpired` may be called for an intent with `deadline`.
+    /// @dev Widened to uint256 so a `deadline` near type(uint64).max cannot overflow the grace addition.
+    function refundAfter(uint64 deadline) public pure returns (uint256) {
+        return uint256(deadline) + SETTLEMENT_GRACE_PERIOD;
     }
 
     /// @notice Withdraws slashed bonds or fallback refunds to a caller-chosen recipient.

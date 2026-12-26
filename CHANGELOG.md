@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+Fixed
+
+* `StealthIntentEscrow`: added `SETTLEMENT_GRACE_PERIOD` (1 day). `refundExpired` now opens only at `refundAfter(deadline) = deadline + SETTLEMENT_GRACE_PERIOD`, and `settleIntent` reverts with `SettlementWindowClosed` from that same timestamp, so a refund can no longer race a solver whose target-chain fill landed just before `deadline` (Medium, post-merge audit).
+* `TargetStealthSettlement`: `fillCommitments` is now `mapping(bytes32 intentId => mapping(bytes32 fillCommitment => bool))`, so a dust, wrong-recipient or foreign-filler fill can no longer occupy the `intentId` slot and brick the real solver's fill (Medium, post-merge audit). Adds `computeFillCommitment`. ABI of the `fillCommitments` getter changed. Not deployed.
+
 Changed
 
 * leanSPHINCS owner variant defaults to the 160-bit set (Magicians 30775). `LeanSphincsOwner7702` now expects the ethereum/lean-sphincs set from commit b8baf1b: 20-byte `PK.seed` and `PK.root` (40-byte pk), 6772-byte signature, `PARAM_SET = keccak256("leanSPHINCS:160-v1")`. Its owner slot is `ephemeral.leansphincs7702.owner.160`.
