@@ -218,15 +218,16 @@ contract StealthIntentEscrow {
 
         it.status = IntentStatus.REFUNDED;
         it.solverBond = 0;
-        totalLockedEth -= total;
 
         emit IntentRefunded(intentId, payer, refundAmt, slashedBond);
 
+        // Guarded by nonReentrant; pull-based fallback credits payer if direct ETH push reverts.
         // slither-disable-next-line arbitrary-send-eth
         (bool ok,) = payer.call{value: total}("");
-        if (!ok) {
+        if (ok) {
+            totalLockedEth -= total;
+        } else {
             // Fallback to pull credit if payer cannot receive ETH directly.
-            totalLockedEth += total;
             pendingWithdrawals[payer] += total;
             emit PendingCredited(payer, total);
         }
