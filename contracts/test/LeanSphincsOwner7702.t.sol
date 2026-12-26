@@ -285,4 +285,18 @@ contract LeanSphincsOwner7702Test is Base {
         assertTrue(o != bytes32(uint256(keccak256("ephemeral.stealth.sweep7702.recovery")) - 1));
         assertTrue(n != bytes32(uint256(keccak256("ephemeral.stealth.sweep7702.nonce")) - 1));
     }
+
+    function test_med03_ecdsaRejectedWhenCodeNot7702() public {
+        uint256 pk = _stealthPk(99);
+        address s = vm.addr(pk);
+        // Etch full contract bytecode onto s (non-7702 code, simulating a retired/non-0xef0100 account).
+        vm.etch(s, address(impl).code);
+        LeanSphincsOwner7702 a = LeanSphincsOwner7702(payable(s));
+        uint256 dl = block.timestamp + 1 hours;
+        bytes memory sig = _ecdsa(pk, a.setOwnerDigest(keccak256(pqPk), 0, dl));
+        vm.prank(sponsor);
+        vm.expectRevert(LeanSphincsOwner7702Base.BadSignature.selector);
+        a.setPqOwner(keccak256(pqPk), 0, dl, sig);
+        assertEq(a.pqOwner(), bytes32(0));
+    }
 }
