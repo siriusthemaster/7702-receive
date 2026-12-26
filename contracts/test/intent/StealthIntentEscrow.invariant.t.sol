@@ -77,7 +77,8 @@ contract EscrowHandler is Test {
         bytes32 id = intentIds[idxSeed % intentIds.length];
         (,,,,,, uint64 deadline,,,, StealthIntentEscrow.IntentStatus st) = escrow.intents(id);
         if (st != StealthIntentEscrow.IntentStatus.OPEN && st != StealthIntentEscrow.IntentStatus.CLAIMED) return;
-        if (block.timestamp < deadline) vm.warp(deadline);
+        uint256 refundAt = escrow.refundAfter(deadline);
+        if (block.timestamp < refundAt) vm.warp(refundAt);
         escrow.refundExpired(id);
     }
 }
