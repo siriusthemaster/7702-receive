@@ -12,6 +12,8 @@ Code: `ts/scripts/mainnet-sweep-proof.ts` (CLI) and `ts/src/sweepProof.ts` (chec
 - Writes go only to the local anvil fork the script starts on 127.0.0.1 with `--chain-id 31337`. The script checks host and chain id before the first write. Keys in the dry run are throwaway keys from fixed labels.
 - The live sweep is signed and sent by Sirius with his own tooling. The harness only reads it back by hash.
 
+Note (27 Dec 2026): the live mainnet StealthSweep7702 at `0x006419CD2b8FD041eC5C0B77206bE43437b9E433` has runtime codehash `0xbb67a3eb...7d95fad`, not the pin below. Its executable bytes equal the local build and only the CBOR metadata hash differs, so `preflight` against that address reports a codehash mismatch by design. See `docs/VERIFICATION.md`.
+
 ## Commands (run from `ts/`)
 
 ```

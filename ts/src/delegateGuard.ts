@@ -47,6 +47,24 @@ export const PINNED_RUNTIME_CODEHASHES = {
   StealthSweep7702: "0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31",
 } as const satisfies Record<string, Hex>;
 
+/**
+ * Live Ethereum mainnet StealthSweep7702 deployment (chain id 1), observed read only on 27 Dec 2026
+ * (eth_getCode / EXTCODEHASH over a public RPC, deploy tx status 1 in block 26722523).
+ * observedRuntimeCodehash is NOT equal to PINNED_RUNTIME_CODEHASHES.StealthSweep7702: the executable
+ * bytes are identical, only the 32 byte CBOR metadata (IPFS) hash at the tail differs.
+ * strippedRuntimeCodehash is keccak256 of the runtime code without the last 53 metadata bytes and is
+ * the same for the live code and a fresh local build. It is a diagnostic, not a trust anchor: the guard
+ * does not accept this deployment by default, see docs/VERIFICATION.md.
+ */
+export const MAINNET_DEPLOYMENT = {
+  chainId: 1,
+  address: "0x006419CD2b8FD041eC5C0B77206bE43437b9E433",
+  deployTx: "0x5b3564e1467389590c1932a4ebbfd8cd3c4a7293c2128db3477f88c3a0b3e095",
+  observedRuntimeCodehash: "0xbb67a3ebd3c17272e0a7a07a7edb19beac79032cfa114e0037137a51d7d95fad",
+  strippedRuntimeCodehash: "0x700b143b9717542549a22818086c4f516b109493bbb6e1ec066abc424c3dd463",
+  metadataTailBytes: 53,
+} as const;
+
 /** keccak256 of runtime code, what EXTCODEHASH returns for an account with that code. */
 export const runtimeCodeHash = (code: Hex): Hex => keccak256(code);
 
