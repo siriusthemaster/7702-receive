@@ -268,3 +268,265 @@ export function encodeFrameTx(tx: FrameTx): Hex {
   const body = toRlp([big(tx.chainId), [], big(tx.nonce), tx.sender.toLowerCase() as Hex, frames, [big(tx.maxFee), big(tx.maxPriorityFee)], []] as any);
   return concatHex(["0x06", body]);
 }
+
+// ------------------------------------------------------------------ PR 12991: public mempool vs direct/private relayer
+
+/**
+ * EIP-8141 PR 12991 (lightclient, open): narrows public mempool propagation to self-paying senders.
+ * Paymasters (including SweepPaymaster / split sponsor sweeps) and deploy frames remain consensus-valid
+ * but MUST NOT be broadcast to the public mempool; they must take a direct/private relayer path.
+ */
+export const MAX_VERIFY_GAS = 100_000n;
+export const MAX_VERIFY_STATE_GAS = 500_000n;
+/** Provisional canonical expiry verifier address (configurable in options). */
+export const DEFAULT_EXPIRY_VERIFIER: Address = "0x00000000000000000000000000000000000081A2";
+
+export type SubmissionChannel = "public-mempool" | "private-relayer";
+
+export type MempoolEligibility =
+  | {
+      eligible: true;
+      route: "public-mempool";
+      prefixFrames: number;
+      prefixExecutionGas: bigint;
+      prefixStateGas: bigint;
+    }
+  | {
+      eligible: false;
+      route: "private-relayer";
+      reason:
+        | "empty-frames"
+        | "paymaster-outside-public-mempool"
+        | "deploy-outside-public-mempool"
+        | "missing-self-verify"
+        | "verify-after-prefix"
+        | "verify-execution-gas-exceeded"
+        | "verify-state-gas-exceeded"
+        | "invalid-prefix-flags";
+      detail: string;
+    };
+
+export type MempoolCheckOptions = {
+  expiryVerifier?: Address;
+  maxVerifyGas?: bigint;
+  maxVerifyStateGas?: bigint;
+};
+
+/**
+ * Classifies whether a frame transaction is eligible for public mempool propagation under EIP-8141 PR 12991.
+ * Public mempool admits ONLY:
+ *   1. Zero or more PROOF frames
+ *   2. Optionally one VERIFY frame targeting EXPIRY_VERIFIER with flags == 0
+ *   3. One VERIFY frame targeting tx.sender (null or sender) with flags == APPROVE_EXECUTION_AND_PAYMENT (0x3)
+ *   4. No VERIFY frames after the prefix
+ *   5. Sum of limits.execution <= MAX_VERIFY_GAS (100_000) and limits.state <= MAX_VERIFY_STATE_GAS (500_000)
+ *
+ * Sponsored stealth sweeps (split VERIFY sender + VERIFY sponsor) are rejected from public mempool
+ * with reason "paymaster-outside-public-mempool" and routed to "private-relayer".
+ */
+export function classifyPublicMempoolEligibility(
+  sender: Address,
+  frames: Frame[],
+  opts: MempoolCheckOptions = {},
+): MempoolEligibility {
+  if (frames.length === 0) {
+    return { eligible: false, route: "private-relayer", reason: "empty-frames", detail: "frame list is empty" };
+  }
+  const expiryVerifier = (opts.expiryVerifier ?? DEFAULT_EXPIRY_VERIFIER).toLowerCase();
+  const maxExec = opts.maxVerifyGas ?? MAX_VERIFY_GAS;
+  const maxState = opts.maxVerifyStateGas ?? MAX_VERIFY_STATE_GAS;
+
+  let i = 0;
+  let prefixExec = 0n;
+  let prefixState = 0n;
+
+  // 1. Zero or more PROOF frames
+  while (i < frames.length && frames[i]!.mode === MODE.PROOF) {
+    prefixExec += frames[i]!.limits.execution;
+    prefixState += frames[i]!.limits.state;
+    i++;
+  }
+
+  // 2. Optional single expiry verifier frame
+  if (
+    i < frames.length &&
+    frames[i]!.mode === MODE.VERIFY &&
+    frames[i]!.flags === 0 &&
+    frames[i]!.target !== null &&
+    frames[i]!.target!.toLowerCase() === expiryVerifier
+  ) {
+    prefixExec += frames[i]!.limits.execution;
+    prefixState += frames[i]!.limits.state;
+    i++;
+  }
+
+  const next = frames[i];
+  if (!next) {
+    return {
+      eligible: false,
+      route: "private-relayer",
+      reason: "missing-self-verify",
+      detail: "validation prefix lacks a self-paying VERIFY frame",
+    };
+  }
+
+  // Deploy frame (DEFAULT) before self_verify is outside public mempool under PR 12991
+  if (next.mode === MODE.DEFAULT) {
+    return {
+      eligible: false,
+      route: "private-relayer",
+      reason: "deploy-outside-public-mempool",
+      detail: "deploy frames during validation are excluded from public mempool under EIP-8141 PR 12991",
+    };
+  }
+
+  const isSenderTarget = next.target === null || next.target.toLowerCase() === sender.toLowerCase();
+
+  // Separate sender APPROVE_EXECUTION followed by paymaster APPROVE_PAYMENT -> paymaster path
+  if (next.mode === MODE.VERIFY && isSenderTarget && (next.flags & APPROVE_SCOPE_MASK) === APPROVE_EXECUTION) {
+    return {
+      eligible: false,
+      route: "private-relayer",
+      reason: "paymaster-outside-public-mempool",
+      detail: "paymaster-sponsored sweeps (split APPROVE_EXECUTION + APPROVE_PAYMENT) are outside public mempool under PR 12991; submit via private relayer",
+    };
+  }
+
+  if (next.mode !== MODE.VERIFY || !isSenderTarget) {
+    return {
+      eligible: false,
+      route: "private-relayer",
+      reason: "missing-self-verify",
+      detail: "prefix must end with a VERIFY frame targeting tx.sender",
+    };
+  }
+
+  if (next.flags !== APPROVE_EXECUTION_AND_PAYMENT) {
+    return {
+      eligible: false,
+      route: "private-relayer",
+      reason: "invalid-prefix-flags",
+      detail: `self-verify frame must carry exact flags 0x3 (APPROVE_EXECUTION_AND_PAYMENT), got 0x${next.flags.toString(16)}`,
+    };
+  }
+
+  prefixExec += next.limits.execution;
+  prefixState += next.limits.state;
+  const prefixEnd = i + 1;
+
+  // No VERIFY frames allowed after validation prefix
+  for (let k = prefixEnd; k < frames.length; k++) {
+    if (frames[k]!.mode === MODE.VERIFY) {
+      return {
+        eligible: false,
+        route: "private-relayer",
+        reason: "verify-after-prefix",
+        detail: `VERIFY frame at index ${k} follows validation prefix`,
+      };
+    }
+  }
+
+  if (prefixExec > maxExec) {
+    return {
+      eligible: false,
+      route: "private-relayer",
+      reason: "verify-execution-gas-exceeded",
+      detail: `validation prefix execution gas ${prefixExec} exceeds MAX_VERIFY_GAS (${maxExec})`,
+    };
+  }
+  if (prefixState > maxState) {
+    return {
+      eligible: false,
+      route: "private-relayer",
+      reason: "verify-state-gas-exceeded",
+      detail: `validation prefix state gas ${prefixState} exceeds MAX_VERIFY_STATE_GAS (${maxState})`,
+    };
+  }
+
+  return {
+    eligible: true,
+    route: "public-mempool",
+    prefixFrames: prefixEnd,
+    prefixExecutionGas: prefixExec,
+    prefixStateGas: prefixState,
+  };
+}
+
+export type PrivateSweepSubmissionPlan = {
+  consensusValid: true;
+  publicMempoolEligible: false;
+  route: "private-relayer";
+  payerFrame: number;
+  payer: Address;
+  feeFrame: number;
+  prefixExecutionGas: bigint;
+  prefixStateGas: bigint;
+};
+
+/**
+ * Validates a sponsored stealth sweep frame transaction for direct/private relayer submission under
+ * EIP-8141 PR 12907 + PR 12991:
+ * - Rejects any attempt to dispatch through "public-mempool"
+ * - Enforces PR 12907 static and approval rules (split VERIFY frames, sponsor quote, non-atomic fee)
+ * - Confirms the sponsor is not tx.sender (otherwise it is self-paying, not sponsored)
+ * - Checks prefix execution and state gas budgets against configurable relayer caps
+ */
+export function validatePrivateRelayerSweepSubmission(
+  sender: Address,
+  frames: Frame[],
+  policy: SponsorPolicy,
+  opts: {
+    channel: SubmissionChannel;
+    maxRelayerVerifyGas?: bigint;
+    maxRelayerVerifyStateGas?: bigint;
+  },
+): PrivateSweepSubmissionPlan {
+  if (opts.channel === "public-mempool") {
+    throw new FrameTxInvalid(
+      "public-mempool-forbidden",
+      "sponsored stealth sweeps must not be submitted to the public mempool under EIP-8141 PR 12991; use private-relayer",
+    );
+  }
+  const approval = runApprovals(sender, frames, "pr12907", policy);
+  if (approval.payer.toLowerCase() !== policy.sponsor.toLowerCase()) {
+    throw new FrameTxInvalid("unexpected-payer", `expected sponsor ${policy.sponsor} as payer, got ${approval.payer}`);
+  }
+  const sponsorDecision = sponsorVerify(frames, approval.payerFrame, policy);
+  if (!sponsorDecision.approve) {
+    throw new FrameTxInvalid("sponsor-refused", sponsorDecision.reason);
+  }
+  const eligibility = classifyPublicMempoolEligibility(sender, frames);
+  if (eligibility.eligible) {
+    throw new FrameTxInvalid("not-sponsored", "transaction is self-paying public-mempool eligible, not a sponsored sweep");
+  }
+  // Ensure no VERIFY frame appears after the payer frame
+  for (let k = approval.payerFrame + 1; k < frames.length; k++) {
+    if (frames[k]!.mode === MODE.VERIFY) {
+      throw new FrameTxInvalid("verify-after-payer", `VERIFY frame at index ${k} after payer frame ${approval.payerFrame}`);
+    }
+  }
+  let prefixExecutionGas = 0n;
+  let prefixStateGas = 0n;
+  for (let k = 0; k <= approval.payerFrame; k++) {
+    prefixExecutionGas += frames[k]!.limits.execution;
+    prefixStateGas += frames[k]!.limits.state;
+  }
+  const maxExec = opts.maxRelayerVerifyGas ?? 300_000n;
+  const maxState = opts.maxRelayerVerifyStateGas ?? MAX_VERIFY_STATE_GAS;
+  if (prefixExecutionGas > maxExec) {
+    throw new FrameTxInvalid("relayer-verify-gas", `prefix execution gas ${prefixExecutionGas} exceeds relayer cap ${maxExec}`);
+  }
+  if (prefixStateGas > maxState) {
+    throw new FrameTxInvalid("relayer-verify-state-gas", `prefix state gas ${prefixStateGas} exceeds relayer cap ${maxState}`);
+  }
+  return {
+    consensusValid: true,
+    publicMempoolEligible: false,
+    route: "private-relayer",
+    payerFrame: approval.payerFrame,
+    payer: approval.payer,
+    feeFrame: sponsorDecision.feeFrame,
+    prefixExecutionGas,
+    prefixStateGas,
+  };
+}

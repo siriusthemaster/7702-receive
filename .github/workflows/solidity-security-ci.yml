@@ -99,7 +99,7 @@ jobs:
           fi
           cd "$WORKDIR"
           if grep -rq "function check_" test/; then
-            halmos --solver-timeout-assertion 60000 --statistics
+            halmos --match-test "^check_" --solver-timeout-assertion 60000 --statistics
           else
             echo "No check_* symbolic tests found yet; add tests under test/halmos/."
           fi

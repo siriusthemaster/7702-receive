@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {Base} from "./Base.t.sol";
+import {PrivacyPoolsSink} from "../src/sinks/PrivacyPoolsSink.sol";
 import {StealthSweep7702} from "../src/vendor/StealthSweep7702.sol";
 import {StealthSweepCore} from "../src/StealthSweepCore.sol";
 import {StealthSinkBatcher} from "../src/StealthSinkBatcher.sol";
@@ -152,5 +153,17 @@ contract SinkTest is Base {
         uint256 g = gasleft();
         batcher.sweepToSink(items, s, ps, _tokens1());
         used = g - gasleft();
+    }
+
+    function test_med04_privacyPoolsSinkRejectsZeroRecoveryAndBadParams() public {
+        PrivacyPoolsSink ppSink = new PrivacyPoolsSink(makeAddr("entrypoint"));
+        vm.expectRevert(PrivacyPoolsSink.BadParams.selector);
+        ppSink.sinkAddress(abi.encode(uint256(12345), address(0)));
+
+        vm.expectRevert(PrivacyPoolsSink.BadParams.selector);
+        ppSink.sinkAddress(hex"1234");
+
+        address ok = ppSink.sinkAddress(abi.encode(uint256(12345), makeAddr("recovery")));
+        assertTrue(ok != address(0));
     }
 }

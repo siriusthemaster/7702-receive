@@ -13,7 +13,14 @@ import {
   FrameTxInvalid,
   MODE,
   runApprovals,
+  classifyPublicMempoolEligibility,
+  DEFAULT_EXPIRY_VERIFIER,
+  MAX_VERIFY_GAS,
+  MAX_VERIFY_STATE_GAS,
+  SECP256K1_VERIFIER,
   sponsorVerify,
+  validatePrivateRelayerSweepSubmission,
+  type Frame,
   type SponsorPolicy,
 } from "../src/frames8141.js";
 
@@ -120,4 +127,110 @@ test("sweep sponsor vectors: another 65-byte proof keeps sigHash and txHash (PR 
   assert.equal(sv[0]!.txHash, sv[1]!.txHash);
   assert.equal(sv[0]!.sigHash, sv[1]!.sigHash);
   assert.notEqual(sv[0]!.payloadHash, sv[1]!.payloadHash);
+});
+
+// ------------------------------------------------------------------ PR 12991 tests
+
+test("PR 12991: self-paying tx (PROOF + optional expiry + self_verify 0x3) is eligible for public mempool", () => {
+  const selfPay: Frame[] = [
+    { mode: MODE.PROOF, flags: 0, target: SECP256K1_VERIFIER, limits: { execution: 25_000n, state: 0n }, value: 0n, data: "0x" },
+    { mode: MODE.VERIFY, flags: 0, target: DEFAULT_EXPIRY_VERIFIER, limits: { execution: 5_000n, state: 0n }, value: 0n, data: "0x" },
+    { mode: MODE.VERIFY, flags: APPROVE_EXECUTION_AND_PAYMENT, target: null, limits: { execution: 50_000n, state: 100_000n }, value: 0n, data: "0x" },
+    { mode: MODE.SENDER, flags: 0, target: SWEEP, limits: { execution: 80_000n, state: 0n }, value: 0n, data: "0xdeadbeef" },
+  ];
+  const res = classifyPublicMempoolEligibility(SENDER, selfPay);
+  assert.equal(res.eligible, true);
+  if (res.eligible) {
+    assert.equal(res.route, "public-mempool");
+    assert.equal(res.prefixFrames, 3);
+    assert.equal(res.prefixExecutionGas, 80_000n);
+    assert.equal(res.prefixStateGas, 100_000n);
+  }
+});
+
+test("PR 12991: self-paying tx exceeding MAX_VERIFY_GAS or MAX_VERIFY_STATE_GAS or with VERIFY after prefix is rejected from public mempool", () => {
+  const overExec: Frame[] = [
+    { mode: MODE.VERIFY, flags: APPROVE_EXECUTION_AND_PAYMENT, target: null, limits: { execution: MAX_VERIFY_GAS + 1n, state: 0n }, value: 0n, data: "0x" },
+  ];
+  const r1 = classifyPublicMempoolEligibility(SENDER, overExec);
+  assert.equal(r1.eligible, false);
+  if (!r1.eligible) assert.equal(r1.reason, "verify-execution-gas-exceeded");
+
+  const overState: Frame[] = [
+    { mode: MODE.VERIFY, flags: APPROVE_EXECUTION_AND_PAYMENT, target: null, limits: { execution: 50_000n, state: MAX_VERIFY_STATE_GAS + 1n }, value: 0n, data: "0x" },
+  ];
+  const r2 = classifyPublicMempoolEligibility(SENDER, overState);
+  assert.equal(r2.eligible, false);
+  if (!r2.eligible) assert.equal(r2.reason, "verify-state-gas-exceeded");
+
+  const verifyAfter: Frame[] = [
+    { mode: MODE.VERIFY, flags: APPROVE_EXECUTION_AND_PAYMENT, target: null, limits: { execution: 50_000n, state: 0n }, value: 0n, data: "0x" },
+    { mode: MODE.SENDER, flags: 0, target: SWEEP, limits: { execution: 50_000n, state: 0n }, value: 0n, data: "0x" },
+    { mode: MODE.VERIFY, flags: 0, target: SPONSOR, limits: { execution: 10_000n, state: 0n }, value: 0n, data: "0x" },
+  ];
+  const r3 = classifyPublicMempoolEligibility(SENDER, verifyAfter);
+  assert.equal(r3.eligible, false);
+  if (!r3.eligible) assert.equal(r3.reason, "verify-after-prefix");
+});
+
+test("PR 12991: sponsored split sweep is rejected from public mempool and routed to private-relayer", () => {
+  const frames = buildSplitSweepFrames(input);
+  const res = classifyPublicMempoolEligibility(SENDER, frames);
+  assert.equal(res.eligible, false);
+  if (!res.eligible) {
+    assert.equal(res.route, "private-relayer");
+    assert.equal(res.reason, "paymaster-outside-public-mempool");
+  }
+});
+
+test("PR 12991: deploy frame before self_verify is rejected from public mempool", () => {
+  const deployTx: Frame[] = [
+    { mode: MODE.DEFAULT, flags: 0, target: SWEEP, limits: { execution: 50_000n, state: 0n }, value: 0n, data: "0x" },
+    { mode: MODE.VERIFY, flags: APPROVE_EXECUTION_AND_PAYMENT, target: null, limits: { execution: 40_000n, state: 0n }, value: 0n, data: "0x" },
+  ];
+  const res = classifyPublicMempoolEligibility(SENDER, deployTx);
+  assert.equal(res.eligible, false);
+  if (!res.eligible) assert.equal(res.reason, "deploy-outside-public-mempool");
+});
+
+test("PR 12991: validatePrivateRelayerSweepSubmission accepts valid split sweep on private-relayer and blocks public-mempool", () => {
+  const frames = buildSplitSweepFrames(input);
+  assert.equal(
+    rule(() => validatePrivateRelayerSweepSubmission(SENDER, frames, policy, { channel: "public-mempool" })),
+    "public-mempool-forbidden",
+  );
+  const plan = validatePrivateRelayerSweepSubmission(SENDER, frames, policy, { channel: "private-relayer" });
+  assert.equal(plan.consensusValid, true);
+  assert.equal(plan.publicMempoolEligible, false);
+  assert.equal(plan.route, "private-relayer");
+  assert.equal(plan.payerFrame, 2);
+  assert.equal(plan.feeFrame, 3);
+  assert.equal(plan.payer, SPONSOR);
+  assert.equal(plan.prefixExecutionGas, 200_000n);
+});
+
+test("PR 12991: validatePrivateRelayerSweepSubmission rejects bad fee quote, trailing VERIFY, and relayer gas overflow", () => {
+  const lowFee = buildSplitSweepFrames({ ...input, fee: 100_000n });
+  assert.equal(
+    rule(() => validatePrivateRelayerSweepSubmission(SENDER, lowFee, policy, { channel: "private-relayer" })),
+    "sponsor-refused",
+  );
+  const trailingVerify = [
+    ...buildSplitSweepFrames(input),
+    { mode: MODE.VERIFY, flags: 0, target: SPONSOR, limits: { execution: 10_000n, state: 0n }, value: 0n, data: "0x" } as Frame,
+  ];
+  assert.equal(
+    rule(() => validatePrivateRelayerSweepSubmission(SENDER, trailingVerify, policy, { channel: "private-relayer" })),
+    "verify-after-payer",
+  );
+  const highGas = buildSplitSweepFrames({ ...input, gas: 200_000n });
+  assert.equal(
+    rule(() =>
+      validatePrivateRelayerSweepSubmission(SENDER, highGas, policy, {
+        channel: "private-relayer",
+        maxRelayerVerifyGas: 300_000n,
+      }),
+    ),
+    "relayer-verify-gas",
+  );
 });

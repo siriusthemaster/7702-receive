@@ -132,7 +132,7 @@ contract BatchSweepReentrancyTest is Base {
 
     function test_7702_permits_nestedCallRejected() public {
         _arm7702();
-        vm.prank(sponsor);
+        vm.prank(main);
         PrivateReceive7702(payable(main)).batchSweep(_noDrains(), _callbackPermit(), StealthSweepCore.Fee(address(0), 0));
         _assertInnerRejected();
     }

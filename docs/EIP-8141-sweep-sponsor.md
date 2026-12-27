@@ -38,6 +38,12 @@ Limit: anvil has no EIP-8141 and rejects the 0x06 transaction (`Failed to decode
 
 Gas accounting, state gas (EIP-8037), the mempool validation-trace rules, the canonical paymaster exception, and real EVM execution of `APPROVE`. Both PRs can still change; rerun `npx tsx --test test/frames8141.test.ts` against the PR head before citing results.
 
+## PR 12991 (lightclient): paymasters outside public mempool, direct/private relayer path
+
+What it changes: EIPs PR 12991 restricts public mempool propagation of EIP-8141 frame transactions to self-paying senders: `[PROOF*, optional EXPIRY_VERIFY, VERIFY(sender, APPROVE_EXECUTION_AND_PAYMENT)]` with `MAX_VERIFY_GAS = 100_000` and `MAX_VERIFY_STATE_GAS = 500_000`. Deploy frames during validation and paymasters (including `SweepPaymaster` and split sponsor sweeps) remain consensus-valid, but nodes MUST NOT propagate them through the public mempool.
+
+Impact on us: sponsored stealth sweeps cannot rely on public `eth_sendRawTransaction` propagation. `classifyPublicMempoolEligibility` classifies split sponsored sweeps as `private-relayer` (`paymaster-outside-public-mempool`), and `validatePrivateRelayerSweepSubmission` blocks accidental `public-mempool` dispatch while validating PR 12907 split-frame rules, sponsor quote, non-atomic fee transfer, absence of trailing `VERIFY` frames, and relayer prefix gas caps before handing off to a direct/private relayer or block builder.
+
 ## Mainnet fork end to end (D-106)
 
 `ts/e2e/fork7702-8141.ts` (`FORK_URL=<mainnet rpc> npm run e2e:fork8141`, test `ts/test/fork7702-8141.test.ts`, skipped unless `FORK_URL` is set). anvil forks mainnet on 127.0.0.1 with `--chain-id 31337`, so nothing signed in the run is valid on mainnet; the fork URL is only read from. Keys are throwaway keys from fixed labels.
