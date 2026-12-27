@@ -1,0 +1,356 @@
+{
+  "task": "D-113",
+  "label": "measured on a local anvil mainnet fork (chain id overridden to 31337); not mainnet, not devnet",
+  "fork": {
+    "url": "redacted",
+    "block": "26708168",
+    "localChainId": 31337,
+    "anvil": "anvil/v1.10.1",
+    "maxFeeBps": "300"
+  },
+  "ephRelayWiring": {
+    "delegateForwarder": "0xC222b675EfA9aF8F0d4928a68855B6D41bc04C40",
+    "digestMatchesOnChain": true
+  },
+  "erc20ReturnData": {
+    "USDT": {
+      "decimals": 6,
+      "transferReturn": "0x"
+    },
+    "USDC": {
+      "decimals": 6,
+      "transferReturn": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    "DAI": {
+      "decimals": 18,
+      "transferReturn": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    }
+  },
+  "cases": [
+    {
+      "path": "7702-receive",
+      "asset": "ETH",
+      "stealth": "0xe3B6459445aA12c22c19aaF7ee8C1A7718952AD3",
+      "amount": "500000000000000000",
+      "fee": "1000000000000000",
+      "startedEmpty": true,
+      "after": {
+        "stealthEth": "0",
+        "stealthAsset": "0",
+        "recipientGain": "499000000000000000",
+        "submitterAssetGain": "1000000000000000",
+        "stealthCode": "0xef0100d3ff89a02be312af308cdcb976d04955148394c6",
+        "stealthNonce": 1
+      },
+      "feeCap": [
+        {
+          "status": "reverted",
+          "revert": "BadSignature()",
+          "fundsUntouched": true
+        }
+      ],
+      "feeCapCases": [
+        "signed fee raised by 1"
+      ],
+      "replay": {
+        "status": "reverted",
+        "revert": "BadNonce()",
+        "fundsUntouched": true
+      },
+      "gasUsed": "131181"
+    },
+    {
+      "path": "7702-receive",
+      "asset": "USDT",
+      "stealth": "0x20eCE540fa3749aaD06e81eD85fFd6f40807BcCE",
+      "amount": "100000000",
+      "fee": "1000000",
+      "startedEmpty": true,
+      "after": {
+        "stealthEth": "0",
+        "stealthAsset": "0",
+        "recipientGain": "99000000",
+        "submitterAssetGain": "1000000",
+        "stealthCode": "0xef0100d3ff89a02be312af308cdcb976d04955148394c6",
+        "stealthNonce": 1
+      },
+      "feeCap": [
+        {
+          "status": "reverted",
+          "revert": "BadSignature()",
+          "fundsUntouched": true
+        }
+      ],
+      "feeCapCases": [
+        "signed fee raised by 1"
+      ],
+      "replay": {
+        "status": "reverted",
+        "revert": "BadNonce()",
+        "fundsUntouched": true
+      },
+      "gasUsed": "160699"
+    },
+    {
+      "path": "7702-receive",
+      "asset": "USDC",
+      "stealth": "0xb93F6e43f7d43e44B3198BC23266CFC11f92667b",
+      "amount": "100000000",
+      "fee": "1000000",
+      "startedEmpty": true,
+      "after": {
+        "stealthEth": "0",
+        "stealthAsset": "0",
+        "recipientGain": "99000000",
+        "submitterAssetGain": "1000000",
+        "stealthCode": "0xef0100d3ff89a02be312af308cdcb976d04955148394c6",
+        "stealthNonce": 1
+      },
+      "feeCap": [
+        {
+          "status": "reverted",
+          "revert": "BadSignature()",
+          "fundsUntouched": true
+        }
+      ],
+      "feeCapCases": [
+        "signed fee raised by 1"
+      ],
+      "replay": {
+        "status": "reverted",
+        "revert": "BadNonce()",
+        "fundsUntouched": true
+      },
+      "gasUsed": "161098"
+    },
+    {
+      "path": "7702-receive",
+      "asset": "DAI",
+      "stealth": "0xC8A267659266e92C95011F39362ec44603eA1202",
+      "amount": "100000000000000000000",
+      "fee": "1000000000000000000",
+      "startedEmpty": true,
+      "after": {
+        "stealthEth": "0",
+        "stealthAsset": "0",
+        "recipientGain": "99000000000000000000",
+        "submitterAssetGain": "1000000000000000000",
+        "stealthCode": "0xef0100d3ff89a02be312af308cdcb976d04955148394c6",
+        "stealthNonce": 1
+      },
+      "feeCap": [
+        {
+          "status": "reverted",
+          "revert": "BadSignature()",
+          "fundsUntouched": true
+        }
+      ],
+      "feeCapCases": [
+        "signed fee raised by 1"
+      ],
+      "replay": {
+        "status": "reverted",
+        "revert": "BadNonce()",
+        "fundsUntouched": true
+      },
+      "gasUsed": "147941"
+    },
+    {
+      "path": "eph-relay-v2.1",
+      "asset": "USDT",
+      "stealth": "0xC330F41500F64232AF36158880A0654B2D3f6441",
+      "amount": "100000000",
+      "fee": "1000000",
+      "startedEmpty": true,
+      "after": {
+        "stealthEth": "0",
+        "stealthAsset": "0",
+        "recipientGain": "99000000",
+        "submitterAssetGain": "1000000",
+        "stealthCode": "0xef01009b638914f748bb16bd165e939c8818faafdde0cb",
+        "stealthNonce": 1
+      },
+      "feeCap": [
+        {
+          "status": "reverted",
+          "revert": "FeeTooHigh()",
+          "fundsUntouched": true
+        },
+        {
+          "status": "reverted",
+          "revert": "FeeTooHigh()",
+          "fundsUntouched": true
+        }
+      ],
+      "feeCapCases": [
+        "fee above signed maxFee",
+        "fee above MAX_FEE_BPS (300)"
+      ],
+      "replay": {
+        "status": "reverted",
+        "revert": "AlreadyExecuted()",
+        "fundsUntouched": true
+      },
+      "gasUsed": "149825"
+    },
+    {
+      "path": "eph-relay-v2.1",
+      "asset": "USDC",
+      "stealth": "0x90B0673d89F22AEB48c0486F30Fa76BB2DbAa556",
+      "amount": "100000000",
+      "fee": "1000000",
+      "startedEmpty": true,
+      "after": {
+        "stealthEth": "0",
+        "stealthAsset": "0",
+        "recipientGain": "99000000",
+        "submitterAssetGain": "1000000",
+        "stealthCode": "0xef01009b638914f748bb16bd165e939c8818faafdde0cb",
+        "stealthNonce": 1
+      },
+      "feeCap": [
+        {
+          "status": "reverted",
+          "revert": "FeeTooHigh()",
+          "fundsUntouched": true
+        },
+        {
+          "status": "reverted",
+          "revert": "FeeTooHigh()",
+          "fundsUntouched": true
+        }
+      ],
+      "feeCapCases": [
+        "fee above signed maxFee",
+        "fee above MAX_FEE_BPS (300)"
+      ],
+      "replay": {
+        "status": "reverted",
+        "revert": "AlreadyExecuted()",
+        "fundsUntouched": true
+      },
+      "gasUsed": "150079"
+    },
+    {
+      "path": "eph-relay-v2.1",
+      "asset": "DAI",
+      "stealth": "0x89eD7D482356A9fc68c0812889C5aDf506972360",
+      "amount": "100000000000000000000",
+      "fee": "1000000000000000000",
+      "startedEmpty": true,
+      "after": {
+        "stealthEth": "0",
+        "stealthAsset": "0",
+        "recipientGain": "99000000000000000000",
+        "submitterAssetGain": "1000000000000000000",
+        "stealthCode": "0xef01009b638914f748bb16bd165e939c8818faafdde0cb",
+        "stealthNonce": 1
+      },
+      "feeCap": [
+        {
+          "status": "reverted",
+          "revert": "FeeTooHigh()",
+          "fundsUntouched": true
+        },
+        {
+          "status": "reverted",
+          "revert": "FeeTooHigh()",
+          "fundsUntouched": true
+        }
+      ],
+      "feeCapCases": [
+        "fee above signed maxFee",
+        "fee above MAX_FEE_BPS (300)"
+      ],
+      "replay": {
+        "status": "reverted",
+        "revert": "AlreadyExecuted()",
+        "fundsUntouched": true
+      },
+      "gasUsed": "137731"
+    }
+  ],
+  "funding": [
+    {
+      "stealth": "0xe3B6459445aA12c22c19aaF7ee8C1A7718952AD3",
+      "asset": "ETH",
+      "path": "7702-receive",
+      "blocksChecked": 41,
+      "txsTraced": 40,
+      "txsFromStealth": 0,
+      "maxEthBalanceSeen": "500000000000000000",
+      "inboundEth": [
+        {
+          "from": "0x9284F34985C6423cBeC73B285A68AdB7AE8bb844",
+          "value": "500000000000000000",
+          "txHash": "0x8e2c68e86b900f79cac424b4f50282d9221c468c4456f4fefae41151755fe6a4"
+        },
+        {
+          "from": "0x9284F34985C6423cBeC73B285A68AdB7AE8bb844",
+          "value": "50000000000000000",
+          "txHash": "0x150b305b3a750fe8909d3c4750464b2103987bb46e103dd701e9d65188040f56"
+        }
+      ]
+    },
+    {
+      "stealth": "0x20eCE540fa3749aaD06e81eD85fFd6f40807BcCE",
+      "asset": "USDT",
+      "path": "7702-receive",
+      "blocksChecked": 41,
+      "txsTraced": 40,
+      "txsFromStealth": 0,
+      "maxEthBalanceSeen": "0",
+      "inboundEth": []
+    },
+    {
+      "stealth": "0xb93F6e43f7d43e44B3198BC23266CFC11f92667b",
+      "asset": "USDC",
+      "path": "7702-receive",
+      "blocksChecked": 41,
+      "txsTraced": 40,
+      "txsFromStealth": 0,
+      "maxEthBalanceSeen": "0",
+      "inboundEth": []
+    },
+    {
+      "stealth": "0xC8A267659266e92C95011F39362ec44603eA1202",
+      "asset": "DAI",
+      "path": "7702-receive",
+      "blocksChecked": 41,
+      "txsTraced": 40,
+      "txsFromStealth": 0,
+      "maxEthBalanceSeen": "0",
+      "inboundEth": []
+    },
+    {
+      "stealth": "0xC330F41500F64232AF36158880A0654B2D3f6441",
+      "asset": "USDT",
+      "path": "eph-relay-v2.1",
+      "blocksChecked": 41,
+      "txsTraced": 40,
+      "txsFromStealth": 0,
+      "maxEthBalanceSeen": "0",
+      "inboundEth": []
+    },
+    {
+      "stealth": "0x90B0673d89F22AEB48c0486F30Fa76BB2DbAa556",
+      "asset": "USDC",
+      "path": "eph-relay-v2.1",
+      "blocksChecked": 41,
+      "txsTraced": 40,
+      "txsFromStealth": 0,
+      "maxEthBalanceSeen": "0",
+      "inboundEth": []
+    },
+    {
+      "stealth": "0x89eD7D482356A9fc68c0812889C5aDf506972360",
+      "asset": "DAI",
+      "path": "eph-relay-v2.1",
+      "blocksChecked": 41,
+      "txsTraced": 40,
+      "txsFromStealth": 0,
+      "maxEthBalanceSeen": "0",
+      "inboundEth": []
+    }
+  ]
+}

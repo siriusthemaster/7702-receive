@@ -1,0 +1,142 @@
+{
+  "task": "D-106",
+  "label": "measured on a local anvil mainnet fork (chain id overridden to 31337); not mainnet, not devnet",
+  "fork": {
+    "url": "redacted",
+    "block": "26701184",
+    "localChainId": 31337,
+    "anvil": "anvil/v1.10.1"
+  },
+  "eip8141": {
+    "note": "model only: anvil rejects 0x06; no EIP-8141 gas is measured",
+    "accepted": true,
+    "payerFrame": 2,
+    "frames": [
+      "PROOF",
+      "VERIFY",
+      "VERIFY",
+      "SENDER",
+      "SENDER"
+    ],
+    "txHash": "0xa26c1f58a8390ffa6ff89bce8085d3b44600a2883d8e327c99071545b75a3ecd",
+    "sigHash": "0x167d48dd232c8e4586990ec63979ba5cd80c22cb1ef8a197b81d1fce358e08e9",
+    "anvilOn0x06": "rejected: Invalid parameters were provided to the RPC method."
+  },
+  "gas": [
+    {
+      "path": "deploy_StealthSweep7702",
+      "txType": "eip1559",
+      "status": "success",
+      "gasUsed": "1277568",
+      "note": "setup"
+    },
+    {
+      "path": "deploy_PinnedSweepEntry7702",
+      "txType": "eip1559",
+      "status": "success",
+      "gasUsed": "453668",
+      "note": "setup"
+    },
+    {
+      "path": "receive_usdc_transfer",
+      "txType": "eip1559",
+      "status": "success",
+      "gasUsed": "62248",
+      "note": "payer sends mainnet USDC to the one-time address"
+    },
+    {
+      "path": "announce_erc5564",
+      "txType": "eip1559",
+      "status": "success",
+      "gasUsed": "28313",
+      "note": "canonical ERC-5564 announcer on the fork"
+    },
+    {
+      "path": "sponsored_sweep_type4_with_authorization",
+      "txType": "eip7702",
+      "status": "success",
+      "gasUsed": "161098",
+      "note": "authorization + PinnedSweepEntry7702.sweep, fee 1 USDC to sponsor"
+    },
+    {
+      "path": "clear_delegation_type4",
+      "txType": "eip7702",
+      "status": "success",
+      "gasUsed": "36800",
+      "note": "authorization to address(0), nonce 1"
+    },
+    {
+      "path": "receive_usdc_transfer_again",
+      "txType": "eip1559",
+      "status": "success",
+      "gasUsed": "62248",
+      "note": "second payment to A after clearing"
+    },
+    {
+      "path": "negative_replayed_authorization",
+      "txType": "eip7702",
+      "status": "reverted",
+      "gasUsed": "51309",
+      "note": "old nonce-0 authorization replayed",
+      "revert": "NotDelegated(0xB881885470C8B4646f5d14240d4cF0cfeC08AE03)"
+    },
+    {
+      "path": "receive_usdc_transfer_B",
+      "txType": "eip1559",
+      "status": "success",
+      "gasUsed": "62260",
+      "note": "payer sends mainnet USDC to the one-time address"
+    },
+    {
+      "path": "announce_erc5564_B",
+      "txType": "eip1559",
+      "status": "success",
+      "gasUsed": "28313",
+      "note": "canonical ERC-5564 announcer on the fork"
+    },
+    {
+      "path": "negative_wrong_chain_id",
+      "txType": "eip7702",
+      "status": "reverted",
+      "gasUsed": "53785",
+      "note": "authorization signed for chain 31338",
+      "revert": "NotDelegated(0x86C794Ce8AfE1C2ACA064044DE501BF003F7Cd39)"
+    },
+    {
+      "path": "sponsored_sweep_type4_control_B",
+      "txType": "eip7702",
+      "status": "success",
+      "gasUsed": "126886",
+      "note": "same Sweep, authorization for the local chain id"
+    },
+    {
+      "path": "receive_usdc_transfer_C",
+      "txType": "eip1559",
+      "status": "success",
+      "gasUsed": "62248",
+      "note": "payer sends mainnet USDC to the one-time address"
+    },
+    {
+      "path": "announce_erc5564_C",
+      "txType": "eip1559",
+      "status": "success",
+      "gasUsed": "28301",
+      "note": "canonical ERC-5564 announcer on the fork"
+    },
+    {
+      "path": "deploy_StealthSweep7702_second",
+      "txType": "eip1559",
+      "status": "success",
+      "gasUsed": "1277568",
+      "note": "setup"
+    },
+    {
+      "path": "negative_changed_delegate_codehash",
+      "txType": "eip7702",
+      "status": "reverted",
+      "gasUsed": "54003",
+      "note": "valid authorization, delegate code changed after signing",
+      "revert": "DelegateCodeHashMismatch(0xE950583C3775Dd650999c458b70293Be9C3203A3,0x67c880d323c46974b2402f014f3e0e1876710f53338f39a2327cc01aa903054e)"
+    }
+  ]
+}

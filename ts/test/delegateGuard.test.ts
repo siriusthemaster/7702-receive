@@ -7,6 +7,7 @@ import {
   assertSelfDelegateSafe,
   codeHasRecoveryPath,
   PINNED_RUNTIME_CODEHASHES,
+  MAINNET_DEPLOYMENT,
   RECOVERY_SELECTORS,
   runtimeCodeHash,
   UnsafeDelegateError,
@@ -151,4 +152,33 @@ test("codehash pin: StealthSweep7702 forge artifact matches PINNED_RUNTIME_CODEH
     const irCode = JSON.parse(readFileSync(ir, "utf8")).deployedBytecode.object as Hex;
     await refuses(assertSelfDelegateSafe(SWEEP, { ...codeMap({ [k]: irCode }), pinnedCodeHashes: [pin] }), "unpinned-codehash");
   }
+});
+
+// Mainnet pin: the live runtime hash differs from the local build only in the CBOR metadata tail.
+test("mainnet deployment pin: differs from local pin, equal once the metadata tail is stripped", { skip: !existsSync(SWEEP_ART) }, () => {
+  assert.notEqual(MAINNET_DEPLOYMENT.observedRuntimeCodehash, PINNED_RUNTIME_CODEHASHES.StealthSweep7702);
+  assert.match(MAINNET_DEPLOYMENT.address, /^0x[0-9a-fA-F]{40}$/);
+  assert.match(MAINNET_DEPLOYMENT.deployTx, /^0x[0-9a-f]{64}$/);
+  const code = JSON.parse(readFileSync(SWEEP_ART, "utf8")).deployedBytecode.object as Hex;
+  const n = MAINNET_DEPLOYMENT.metadataTailBytes;
+  assert.match(code.slice(-(n * 2)), /^a2646970667358221220[0-9a-f]{64}64736f6c6343[0-9a-f]{6}0033$/);
+  assert.equal(runtimeCodeHash(`0x${code.slice(2, -(n * 2))}` as Hex), MAINNET_DEPLOYMENT.strippedRuntimeCodehash);
+});
+
+test("mainnet deployment pin: guard does not accept the live hash unless the caller pins it", async () => {
+  const k = MAINNET_DEPLOYMENT.address.toLowerCase();
+  const fake = "0x6080" as Hex;
+  await refuses(assertSelfDelegateSafe(MAINNET_DEPLOYMENT.address, { ...codeMap({ [k]: fake }), pinnedCodeHashes: [PINNED_RUNTIME_CODEHASHES.StealthSweep7702] }), "unpinned-codehash");
+});
+
+test("mainnet deployment pin: live runtime codehash is pinned beside the local build hash", () => {
+  assert.equal(
+    PINNED_RUNTIME_CODEHASHES.StealthSweep7702Mainnet,
+    "0xbb67a3ebd3c17272e0a7a07a7edb19beac79032cfa114e0037137a51d7d95fad",
+  );
+  assert.equal(PINNED_RUNTIME_CODEHASHES.StealthSweep7702Mainnet, MAINNET_DEPLOYMENT.observedRuntimeCodehash);
+  assert.notEqual(PINNED_RUNTIME_CODEHASHES.StealthSweep7702Mainnet, PINNED_RUNTIME_CODEHASHES.StealthSweep7702);
+  const pins = Object.values(PINNED_RUNTIME_CODEHASHES);
+  assert.ok(pins.includes(PINNED_RUNTIME_CODEHASHES.StealthSweep7702));
+  assert.ok(pins.includes(PINNED_RUNTIME_CODEHASHES.StealthSweep7702Mainnet));
 });

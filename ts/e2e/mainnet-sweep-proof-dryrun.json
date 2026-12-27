@@ -1,0 +1,276 @@
+{
+  "addresses": {
+    "delegate": "0x128B7436Fb368C434F6f0E47FC4D4e0E462dFA03",
+    "entry": "0x742798A6CF30B9cbcAAf342988CbA005c90371e1",
+    "receiver": "0xeF5Af065BEaB1463A2c659f715574aB3c7176482",
+    "sponsor": "0xB9Cb3e4A9e8B7d73B59A90af8116504f4b1a1a84",
+    "stealth": "0xC135d7b4D4de64F612DFdBa6B36674A361449781",
+    "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+  },
+  "amounts": {
+    "fee": "1000000",
+    "received": "100000000",
+    "receiverUsdc": "99000000"
+  },
+  "author": "Sirius (@siriusthemaster)",
+  "digest": "0x4f5994ee571f9ebe9b90f70150575d584248e15e316e95c77263e489be6ea76f",
+  "fork": {
+    "block": "26706940",
+    "blockHash": "0x0ce52c4da5e6c8de10cb861cb2ba8e1e07a4edec22c71395c8381200322a7bba",
+    "localChainId": 31337,
+    "url": "redacted"
+  },
+  "label": "dry run on a local anvil mainnet fork, chain id overridden to 31337; not mainnet, not devnet; nothing broadcast",
+  "negatives": {
+    "wrongExpectedChainId": {
+      "expected": 1,
+      "failingChecks": [
+        "chain_id"
+      ],
+      "rejected": true
+    },
+    "wrongPin": {
+      "failingChecks": [
+        "delegate_extcodehash_pinned",
+        "entry_pin_matches"
+      ],
+      "pin": "0xd53701641aa90eef66b56aa780682390442ce6b7364ff1ee76aa25f5c18a379a",
+      "rejected": true
+    }
+  },
+  "ok": true,
+  "preflight": {
+    "author": "Sirius (@siriusthemaster)",
+    "block": {
+      "baseFeePerGas": "151883639",
+      "hash": "0xa94b1ca4079302f6d2461316989c5c43ea6142b53ac4e414e7a74d4d57f0351e",
+      "number": "26706943",
+      "timestamp": "1798196447"
+    },
+    "chainId": 31337,
+    "checks": [
+      {
+        "detail": "rpc chain id 31337, expected 31337",
+        "name": "chain_id",
+        "ok": true
+      },
+      {
+        "detail": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48 code bytes 2186",
+        "name": "token_has_code",
+        "ok": true
+      },
+      {
+        "detail": "EXTCODEHASH(0x128B7436Fb368C434F6f0E47FC4D4e0E462dFA03) = 0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31, pin 0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31",
+        "name": "delegate_extcodehash_pinned",
+        "ok": true
+      },
+      {
+        "detail": "PinnedSweepEntry7702.DELEGATE_CODEHASH() = 0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31, pin 0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31",
+        "name": "entry_pin_matches",
+        "ok": true
+      },
+      {
+        "detail": "no code (fresh EOA)",
+        "name": "stealth_code_clean",
+        "ok": true
+      },
+      {
+        "detail": "token balance 100000000",
+        "name": "stealth_holds_token",
+        "ok": true
+      },
+      {
+        "detail": "ETH balance 0 wei (gasless claim needs 0)",
+        "name": "stealth_holds_no_eth",
+        "ok": true
+      },
+      {
+        "detail": "sponsor ETH 9997938818849976200 wei, ceiling 236452073200000 wei (200000 gas at maxFeePerGas)",
+        "name": "sponsor_can_pay_gas",
+        "ok": true
+      }
+    ],
+    "digest": "0x52ea5a1f7d2d031ebd882bc893e1eb0a66be72e4c1e5740a0d0313dd5e99b370",
+    "fee": {
+      "maxFeePerGas": "1182260366",
+      "maxPriorityFeePerGas": "1000000000",
+      "sponsorCostCeilingWei": "236452073200000",
+      "sweepGasBudget": "200000"
+    },
+    "inputs": {
+      "delegate": "0x128B7436Fb368C434F6f0E47FC4D4e0E462dFA03",
+      "entry": "0x742798A6CF30B9cbcAAf342988CbA005c90371e1",
+      "sponsor": "0xB9Cb3e4A9e8B7d73B59A90af8116504f4b1a1a84",
+      "stealth": "0xC135d7b4D4de64F612DFdBa6B36674A361449781",
+      "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+    },
+    "label": "anvil mainnet fork (chain id 31337), not mainnet",
+    "pending": [],
+    "pin": "0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31",
+    "ready": true,
+    "schema": "eph.sweep-preflight/v1",
+    "state": {
+      "delegateCodehash": "0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31",
+      "entryDelegateCodehash": "0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31",
+      "sponsor": {
+        "eth": "9997938818849976200",
+        "nonce": 2
+      },
+      "stealth": {
+        "authorizationNonceToSign": 0,
+        "code": "0x",
+        "designator": null,
+        "eth": "0",
+        "nonce": 0,
+        "token": "100000000"
+      }
+    }
+  },
+  "proof": {
+    "author": "Sirius (@siriusthemaster)",
+    "block": {
+      "hash": "0x0f22254657229e472801026408bf6dea2a0996bd9001a9b2d4be13f29c0bff5e",
+      "number": "26706944",
+      "timestamp": "1798196459"
+    },
+    "chainId": 31337,
+    "checks": [
+      {
+        "detail": "rpc chain id 31337, expected 31337",
+        "name": "chain_id",
+        "ok": true
+      },
+      {
+        "detail": "tx type eip7702",
+        "name": "tx_type_eip7702",
+        "ok": true
+      },
+      {
+        "detail": "status success",
+        "name": "receipt_success",
+        "ok": true
+      },
+      {
+        "detail": "to 0x742798a6cf30b9cbcaaf342988cba005c90371e1, entry 0x742798A6CF30B9cbcAAf342988CbA005c90371e1",
+        "name": "to_is_entry",
+        "ok": true
+      },
+      {
+        "detail": "stealth 0xC135d7b4D4de64F612DFdBa6B36674A361449781",
+        "name": "sponsored_sweep_event",
+        "ok": true
+      },
+      {
+        "detail": "event sponsor 0xB9Cb3e4A9e8B7d73B59A90af8116504f4b1a1a84, tx.from 0xb9cb3e4a9e8b7d73b59a90af8116504f4b1a1a84",
+        "name": "sponsor_is_sender",
+        "ok": true
+      },
+      {
+        "detail": "authorization by 0xC135d7b4D4de64F612DFdBa6B36674A361449781 to 0x128B7436Fb368C434F6f0E47FC4D4e0E462dFA03, chain 31337, nonce 0",
+        "name": "stealth_authorized_delegate",
+        "ok": true
+      },
+      {
+        "detail": "stealth code after 0xef0100128b7436fb368c434f6f0e47fc4d4e0e462dfa03",
+        "name": "stealth_designator_after",
+        "ok": true
+      },
+      {
+        "detail": "EXTCODEHASH(delegate) = 0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31, pin 0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31",
+        "name": "delegate_extcodehash_pinned",
+        "ok": true
+      },
+      {
+        "detail": "entry DELEGATE_CODEHASH() = 0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31",
+        "name": "entry_pin_matches",
+        "ok": true
+      },
+      {
+        "detail": "stealth ETH before 0, after 0",
+        "name": "stealth_eth_zero",
+        "ok": true
+      },
+      {
+        "detail": "swept tokens 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "name": "stealth_swept",
+        "ok": true
+      },
+      {
+        "detail": "fee 1000000",
+        "name": "fee_to_sponsor",
+        "ok": true
+      }
+    ],
+    "digest": "0x17ff056023952bdb14c27d9cfa002a147058a592ebd1d875e71f1aa928644e6a",
+    "label": "anvil mainnet fork (chain id 31337), not mainnet",
+    "ok": true,
+    "pinned": {
+      "delegateCodehashAtBlock": "0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31",
+      "entryDelegateCodehash": "0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31",
+      "pin": "0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31"
+    },
+    "receipt": {
+      "effectiveGasPrice": "1132937578",
+      "gasUsed": "161098",
+      "logCount": 4,
+      "sponsorGasCostWei": "182513977940644",
+      "status": "success"
+    },
+    "schema": "eph.sweep-proof/v1",
+    "stealthState": {
+      "codeAfter": "0xef0100128b7436fb368c434f6f0e47fc4d4e0e462dfa03",
+      "ethAfter": "0",
+      "ethBefore": "0",
+      "tokenAfter": {
+        "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48": "0"
+      }
+    },
+    "sweep": {
+      "delegate": "0x128B7436Fb368C434F6f0E47FC4D4e0E462dFA03",
+      "fee": "1000000",
+      "sponsor": "0xB9Cb3e4A9e8B7d73B59A90af8116504f4b1a1a84",
+      "stealth": "0xC135d7b4D4de64F612DFdBa6B36674A361449781"
+    },
+    "transfers": [
+      {
+        "from": "0xC135d7b4D4de64F612DFdBa6B36674A361449781",
+        "to": "0xB9Cb3e4A9e8B7d73B59A90af8116504f4b1a1a84",
+        "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "value": "1000000"
+      },
+      {
+        "from": "0xC135d7b4D4de64F612DFdBa6B36674A361449781",
+        "to": "0xeF5Af065BEaB1463A2c659f715574aB3c7176482",
+        "token": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "value": "99000000"
+      }
+    ],
+    "tx": {
+      "authorizations": [
+        {
+          "address": "0x128B7436Fb368C434F6f0E47FC4D4e0E462dFA03",
+          "authority": "0xC135d7b4D4de64F612DFdBa6B36674A361449781",
+          "chainId": 31337,
+          "nonce": 0
+        }
+      ],
+      "from": "0xB9Cb3e4A9e8B7d73B59A90af8116504f4b1a1a84",
+      "nonce": 2,
+      "to": "0x742798A6CF30B9cbcAAf342988CbA005c90371e1",
+      "type": "eip7702"
+    },
+    "txHash": "0xf164c943fa617c2fd39a71eb489aa4145267f4112710ae1c9c5ec8d489e0e687"
+  },
+  "safety": {
+    "readOnlyGuardRefusedSend": true,
+    "writesOnlyTo": "127.0.0.1 anvil, chain id 31337"
+  },
+  "schema": "eph.sweep-dryrun/v1",
+  "statusLine": [
+    "sweep 0xC135d7b4D4de64F612DFdBa6B36674A361449781: seen since 26706943 (preflight ready)",
+    "sweep 0xC135d7b4D4de64F612DFdBa6B36674A361449781: requested since 26706943 (authorization and Sweep signed (local chain id))",
+    "sweep 0xC135d7b4D4de64F612DFdBa6B36674A361449781: submitted since 26706943 (type-4 0xf164c943fa617c2fd39a71eb489aa4145267f4112710ae1c9c5ec8d489e0e687 to local fork)",
+    "sweep 0xC135d7b4D4de64F612DFdBa6B36674A361449781: included since 26706944 (block 26706944 status success)",
+    "sweep 0xC135d7b4D4de64F612DFdBa6B36674A361449781: done since 26706944 (proof checks pass)"
+  ]
+}

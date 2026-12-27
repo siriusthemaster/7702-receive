@@ -128,6 +128,21 @@ contracts/src/LeanSphincsOwner7702.sol: an EIP-7702 delegate for a one-time stea
 - Parameter set: one deployment, one set. `LeanSphincsOwner7702` defaults to the 160-bit set of ethereum/lean-sphincs (b8baf1b: 20-byte hashes, pk 40 B, signature 6772 B, label `leanSPHINCS:160-v1`). `LeanSphincsOwner7702Legacy144` is the explicit opt-in for the 144-bit set (pk 36 B, signature 5646 B, EIP-8141 at 0x81a3 today). Lengths and `PARAM_SET` are immutables, so each set has its own delegate code hash, and the two use different owner slots. EIP-8141 has not assigned a verifier for the 160-bit set yet, so its verifier input layout is provisional.
 - Tests: contracts/test/LeanSphincsOwner7702.t.sol (19 tests, mock verifier with the same layout per set).
 
+## What proofs and tests do not cover
+
+No third party review has been done. The Halmos proofs, Foundry invariants and fork runs in this repo are evidence about specific properties under stated models. They are not a guarantee about deployed behaviour.
+
+- **Halmos does not run EIP-7702.** Halmos 0.3.3 does not execute 7702 designators. The delegates are etched as raw code at the account address. `StealthSweep7702` then rejects every ECDSA signature by its own EIP-8151 raw-code rule, so the symbolic proofs cover the self-call and recovery branches and the reject paths. The ECDSA branch and the full drain through `batchSweep` run only in the real-7702 Foundry invariant suites (`contracts/test/invariant/`), which are fuzzing and not proofs. Models and limits: `contracts/test/halmos/*.t.sol`.
+- **Invariant runs are bounded.** Fuzzing finds counterexamples. It does not show their absence. A green run says nothing about inputs, call orders or depths it did not reach.
+- **Fork runs are one block.** `ts/e2e/forkSweepInvariants.ts` and the mainnet sweep proof harness read a fork at one block. Later token upgrades, blacklists, fee-on-transfer changes or proxy changes are not covered. Only ETH, USDT, USDC and DAI were exercised.
+- **No mainnet transaction was made.** The sweep proof harness is read only against mainnet. Mainnet behaviour of the live EIP-7702 path is not measured yet.
+- **Sepolia is a test network.** The live runs used test ETH, one demo deployer, and a local or public testnet bundler. Public bundler acceptance of a 7702 sender is partial (see Honest limits). No mainnet bundler, paymaster staking or mempool behaviour was tested.
+- **Source verification is not claimed.** No deployed contract is confirmed verified on Etherscan or Sourcify, see `docs/VERIFICATION.md`. Local bytecode checks (`scripts/check-sweep-format.sh`, code hash pins) cover the vendored delegate only.
+- **The live mainnet delegate is not hash-identical to the local build.** The mainnet StealthSweep7702 at `0x006419CD2b8FD041eC5C0B77206bE43437b9E433` ([Etherscan](https://etherscan.io/address/0x006419CD2b8FD041eC5C0B77206bE43437b9E433#code), [Sourcify](https://repo.sourcify.dev/contracts/full_match/1/0x006419CD2b8FD041eC5C0B77206bE43437b9E433/), both unverified when checked) has runtime codehash `0xbb67a3eb...7d95fad`, the local build `0xc25037f2...ccffa31`. Only the CBOR metadata hash differs, the executable bytes are equal. The live hash is pinned beside the local build hash as `PINNED_RUNTIME_CODEHASHES.StealthSweep7702Mainnet`. Proofs and invariants here run against the local build, so they say nothing about the metadata of the live one. Detail in `docs/VERIFICATION.md`.
+- **Dependencies are trusted.** Kernel v4, EntryPoint v0.8, ERC-6538, ERC-5564, the 0xbow Privacy Pools contracts and verifiers, solady, and Foundry, Halmos and Z3 are used as published. Their correctness is assumed.
+- **Not covered by any test here.** Economic attacks on the fee quote, sponsor and bundler collusion beyond the cases listed in Honest limits, chain reorgs, EIP-7702 behaviour changes in later hardforks, side channels in the scanner, and the privacy of the amounts, tokens and timing that stay public.
+- **Draft EIPs move.** EIP-7851, EIP-8141 and EIP-8151 are drafts. Vectors and models here follow the text read on the dates in `docs/`, and will go stale when the drafts change.
+
 ## Honest limits
 
 - **Sweep linkability.** Sweeping into the account links every one-time address to it on-chain, and batching also links them to each other. Separate sweeps still link each address to the account. The sink path removes the account from the sweep tx. The batched items are still linked to each other by sharing one tx and sponsor. Use one item per tx and random delays if that matters.
@@ -171,5 +186,7 @@ cd ../ts && npm install && npm test              # 20 tests: SDK digest cross-ch
 npm run e2e:exit                                 # gasless 7702 + 4337 exit on anvil (scheme 3 and 1, paymaster and self-paid)
 NETWORK=sepolia CONFIRM_NETWORK=11155111 SEPOLIA_RPC_URL=... npm run e2e:exit:sepolia   # needs the demo deployer funded
 npm run e2e                                      # needs anvil on PATH, spawns its own on a random port
+npm run demo:watch8141                           # newHeads watcher to sponsored EIP-8141 sweep on anvil (frame tx checked by local model only, see docs/EIP-8141-sweep-sponsor.md)
+npm run proof:dryrun                             # D-107 Option A proof harness: FORK_URL=<rpc> dry run on an anvil mainnet fork; see docs/mainnet-sweep-proof.md
 ../scripts/check-sweep-format.sh                 # vendored StealthSweep7702 == SDK 0.3.0
 ```
