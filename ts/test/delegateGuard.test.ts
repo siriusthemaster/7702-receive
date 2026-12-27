@@ -170,3 +170,15 @@ test("mainnet deployment pin: guard does not accept the live hash unless the cal
   const fake = "0x6080" as Hex;
   await refuses(assertSelfDelegateSafe(MAINNET_DEPLOYMENT.address, { ...codeMap({ [k]: fake }), pinnedCodeHashes: [PINNED_RUNTIME_CODEHASHES.StealthSweep7702] }), "unpinned-codehash");
 });
+
+test("mainnet deployment pin: live runtime codehash is pinned beside the local build hash", () => {
+  assert.equal(
+    PINNED_RUNTIME_CODEHASHES.StealthSweep7702Mainnet,
+    "0xbb67a3ebd3c17272e0a7a07a7edb19beac79032cfa114e0037137a51d7d95fad",
+  );
+  assert.equal(PINNED_RUNTIME_CODEHASHES.StealthSweep7702Mainnet, MAINNET_DEPLOYMENT.observedRuntimeCodehash);
+  assert.notEqual(PINNED_RUNTIME_CODEHASHES.StealthSweep7702Mainnet, PINNED_RUNTIME_CODEHASHES.StealthSweep7702);
+  const pins = Object.values(PINNED_RUNTIME_CODEHASHES);
+  assert.ok(pins.includes(PINNED_RUNTIME_CODEHASHES.StealthSweep7702));
+  assert.ok(pins.includes(PINNED_RUNTIME_CODEHASHES.StealthSweep7702Mainnet));
+});

@@ -45,6 +45,8 @@ export const RECOVERY_SELECTORS = {
  */
 export const PINNED_RUNTIME_CODEHASHES = {
   StealthSweep7702: "0xc25037f20c21e3972e02b7c55b429ce536dc9224390f1efd0ed393246ccffa31",
+  /** Live Ethereum mainnet StealthSweep7702 runtime, measured 27 Dec 2026. Same executable bytes as the local build; only the CBOR metadata hash differs. */
+  StealthSweep7702Mainnet: "0xbb67a3ebd3c17272e0a7a07a7edb19beac79032cfa114e0037137a51d7d95fad",
 } as const satisfies Record<string, Hex>;
 
 /**
@@ -53,8 +55,11 @@ export const PINNED_RUNTIME_CODEHASHES = {
  * observedRuntimeCodehash is NOT equal to PINNED_RUNTIME_CODEHASHES.StealthSweep7702: the executable
  * bytes are identical, only the 32 byte CBOR metadata (IPFS) hash at the tail differs.
  * strippedRuntimeCodehash is keccak256 of the runtime code without the last 53 metadata bytes and is
- * the same for the live code and a fresh local build. It is a diagnostic, not a trust anchor: the guard
- * does not accept this deployment by default, see docs/VERIFICATION.md.
+ * the same for the live code and a fresh local build. The live hash is also listed beside the local
+ * build hash in PINNED_RUNTIME_CODEHASHES.StealthSweep7702Mainnet, so a caller that pins
+ * Object.values(PINNED_RUNTIME_CODEHASHES) accepts the live runtime. The local build hash stays
+ * PINNED_RUNTIME_CODEHASHES.StealthSweep7702, which the forge artifact and the Solidity pin match.
+ * See docs/VERIFICATION.md.
  */
 export const MAINNET_DEPLOYMENT = {
   chainId: 1,
