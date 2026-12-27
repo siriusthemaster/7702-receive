@@ -95,9 +95,11 @@ contract ReceiveAtomicitySymbolic is Test {
 
     /// @notice An allowance authorization (what an ERC-2612 permit grants) is spent by the batch that uses
     /// it: after a successful batch, the same batch resubmitted by anyone reverts and moves nothing.
+    /// A permit batch is accepted only from the account itself (PermitNeedsAccount), so the successful
+    /// submission is the account self-call. Any other caller is refused before the pull and moves nothing.
     function check_batch_allowanceAuthorizationNotReusable(uint256 v, address caller1, address caller2) public {
         vm.assume(v != 0 && v <= B1);
-        vm.assume(caller1 != address(0) && caller2 != address(0));
+        vm.assume(caller1 != address(0) && caller1 != A && caller2 != address(0));
         vm.prank(P1);
         t1.approve(A, v);
         StealthSweepCore.SweepItem[] memory drains = new StealthSweepCore.SweepItem[](0);
@@ -106,6 +108,13 @@ contract ReceiveAtomicitySymbolic is Test {
         StealthSweepCore.Fee memory fee = StealthSweepCore.Fee(address(t1), 0);
 
         vm.prank(caller1);
+        (bool okForeign,) = A.call(abi.encodeCall(PrivateReceive7702.batchSweep, (drains, permits, fee)));
+        assert(!okForeign);
+        assert(t1.balanceOf(A) == 0);
+        assert(t1.balanceOf(P1) == B1);
+        assert(t1.allowance(P1, A) == v);
+
+        vm.prank(A);
         (bool ok1,) = A.call(abi.encodeCall(PrivateReceive7702.batchSweep, (drains, permits, fee)));
         assert(ok1);
         assert(t1.balanceOf(A) == v);
@@ -240,7 +249,15 @@ contract ReceiveAtomicitySymbolic is Test {
         bool anyFails = _modelFails(c);
         c1Before = t1.balanceOf(c.caller);
         c2Before = t2.balanceOf(c.caller);
+
+        // Permit batches are account-only. A foreign submitter reverts and moves nothing,
+        // including when every later step would have succeeded.
         vm.prank(c.caller);
+        (bool okForeign,) = A.call(_batchCall(c));
+        assert(!okForeign);
+        _assertUnchanged(c);
+
+        vm.prank(A);
         (bool ok,) = A.call(_batchCall(c));
 
         assert(ok == !anyFails);
@@ -257,28 +274,30 @@ contract ReceiveAtomicitySymbolic is Test {
         return abi.encodeCall(PrivateReceive7702.batchSweep, (drains, permits, fee));
     }
 
-    /// Independent model of which step fails.
+    /// Independent model of which step fails on the account self-call that is allowed to submit permits.
+    /// The fee is paid to msg.sender, which is the account, so a non-zero policy sponsor other than the
+    /// account rejects a non-zero fee.
     function _modelFails(Case memory c) internal pure returns (bool) {
         bool pull1Fails = c.v1 > c.a1;
         bool pull2Fails = c.mode2 == 1 || c.mode2 == 2 || c.v2 > c.a2;
         uint256 swept = c.feeInT2 ? c.v2 : c.v1;
         bool feeFails = c.feeAmt != 0
             && (
-                (c.polSponsor != address(0) && c.polSponsor != c.caller) || c.feeAmt > swept * c.cap / 10_000
+                (c.polSponsor != address(0) && c.polSponsor != A) || c.feeAmt > swept * c.cap / 10_000
                     || (c.feeInT2 && c.mode2 == 4)
             );
         return pull1Fails || pull2Fails || feeFails;
     }
 
     function _assertMoved(Case memory c) internal view {
-        uint256 f1 = c.feeInT2 ? 0 : c.feeAmt;
-        uint256 f2 = c.feeInT2 ? c.feeAmt : 0;
+        // Self-call: the fee is paid to the account, so the pulled amounts stay on the account
+        // and the foreign address named in the case is not paid.
         assert(t1.balanceOf(P1) == B1 - c.v1);
         assert(t2.balanceOf(P2) == B2 - c.v2);
-        assert(t1.balanceOf(A) == c.v1 - f1);
-        assert(t2.balanceOf(A) == c.v2 - f2);
-        assert(t1.balanceOf(c.caller) == c1Before + f1);
-        assert(t2.balanceOf(c.caller) == c2Before + f2);
+        assert(t1.balanceOf(A) == c.v1);
+        assert(t2.balanceOf(A) == c.v2);
+        assert(t1.balanceOf(c.caller) == c1Before);
+        assert(t2.balanceOf(c.caller) == c2Before);
     }
 
     function _assertUnchanged(Case memory c) internal view {
@@ -316,7 +335,16 @@ contract ReceiveAtomicitySymbolic is Test {
         permits[0] = _permit(P1, address(t1), B1);
         StealthSweepCore.Fee memory fee = StealthSweepCore.Fee(address(t1), 0);
 
+        // Foreign permit submission is already rejected by PermitNeedsAccount. Submit as the account
+        // so this check still reaches the drain guard.
         vm.prank(caller);
+        (bool okForeign,) = A.call(abi.encodeCall(PrivateReceive7702.batchSweep, (drains, permits, fee)));
+        assert(!okForeign);
+        assert(t1.balanceOf(P1) == B1);
+        assert(t1.balanceOf(A) == 0);
+        assert(t1.allowance(P1, A) == B1);
+
+        vm.prank(A);
         (bool ok,) = A.call(abi.encodeCall(PrivateReceive7702.batchSweep, (drains, permits, fee)));
         assert(!ok);
         assert(t1.balanceOf(P1) == B1);
