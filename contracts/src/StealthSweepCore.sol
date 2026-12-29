@@ -109,22 +109,60 @@ abstract contract StealthSweepCore {
     }
 
     /// @dev Pulls every item into `account`. `permitSpender` is the address the permits were signed for.
-    function _pull(address account, SweepItem[] calldata drains, PermitItem[] calldata permits, address permitSpender)
-        internal
-    {
+    /// Returns the part of the `feeToken` inflow excluded from the fee basis. A permit item contributes to that
+    /// basis when its ERC-2612 permit increments the owner's nonce during this call.
+    function _pull(
+        address account,
+        SweepItem[] calldata drains,
+        PermitItem[] calldata permits,
+        address permitSpender,
+        address feeToken
+    ) internal returns (uint256 unbacked) {
         for (uint256 i; i < drains.length; ++i) {
             SweepItem calldata d = drains[i];
             if (d.sweep.to != account) revert WrongDestination(d.stealth, d.sweep.to);
             _sweepOne(d);
         }
         for (uint256 i; i < permits.length; ++i) {
-            PermitItem calldata p = permits[i];
-            // try/catch: a front-run permit must not brick the batch; transferFrom still needs the allowance.
-            try IERC20PermitMin(p.token).permit(p.stealth, permitSpender, p.value, p.deadline, p.v, p.r, p.s) {} catch {}
-            (bool ok, bytes memory r) =
-                p.token.call(abi.encodeWithSelector(0x23b872dd, p.stealth, account, p.value));
-            if (!ok || (r.length != 0 && !abi.decode(r, (bool)))) revert PermitPullFailed(p.token);
+            unbacked += _pullPermit(permits[i], account, permitSpender, feeToken);
         }
+    }
+
+    /// @dev Transfers one permit item. Returns the `feeToken` amount excluded from the fee basis.
+    function _pullPermit(PermitItem calldata p, address account, address permitSpender, address feeToken)
+        private
+        returns (uint256 unbacked)
+    {
+        // The token address must contain contract code.
+        if (p.token.code.length == 0) revert PermitPullFailed(p.token);
+        // Transfer from the available allowance. The fee basis includes this item only if its permit
+        // increments the owner's nonce in this call.
+        bool count = !_permitTookEffect(p, permitSpender) && p.token == feeToken;
+        uint256 pre = count ? _balance(account, feeToken) : 0;
+        (bool ok, bytes memory r) = p.token.call(abi.encodeWithSelector(0x23b872dd, p.stealth, account, p.value));
+        if (!ok || (r.length != 0 && !abi.decode(r, (bool)))) revert PermitPullFailed(p.token);
+        if (count) {
+            uint256 post = _balance(account, feeToken);
+            if (post > pre) unbacked = post - pre;
+        }
+    }
+
+    /// @dev True when `permit` returns and the owner's ERC-2612 nonce increases by exactly one.
+    function _permitTookEffect(PermitItem calldata p, address spender) private returns (bool) {
+        (bool ok0, uint256 n0) = _nonceOf(p.token, p.stealth);
+        try IERC20PermitMin(p.token).permit(p.stealth, spender, p.value, p.deadline, p.v, p.r, p.s) {}
+        catch {
+            return false;
+        }
+        (bool ok1, uint256 n1) = _nonceOf(p.token, p.stealth);
+        return ok0 && ok1 && n0 != type(uint256).max && n1 == n0 + 1;
+    }
+
+    function _nonceOf(address token, address owner) private view returns (bool ok, uint256 n) {
+        bytes memory r;
+        (ok, r) = token.staticcall(abi.encodeWithSelector(0x7ecebe00, owner)); // nonces(address)
+        if (!ok || r.length < 32) return (false, 0);
+        n = abi.decode(r, (uint256));
     }
 
     /// @dev A stealth-level fee with feeRecipient == 0 would pay msg.sender, which is this contract. Refuse it.
