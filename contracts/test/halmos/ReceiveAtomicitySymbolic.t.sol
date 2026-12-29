@@ -280,7 +280,8 @@ contract ReceiveAtomicitySymbolic is Test {
     function _modelFails(Case memory c) internal pure returns (bool) {
         bool pull1Fails = c.v1 > c.a1;
         bool pull2Fails = c.mode2 == 1 || c.mode2 == 2 || c.v2 > c.a2;
-        uint256 swept = c.feeInT2 ? c.v2 : c.v1;
+        // ToggleToken transfers use existing allowances, so the fee basis for these items is zero.
+        uint256 swept = 0;
         bool feeFails = c.feeAmt != 0
             && (
                 (c.polSponsor != address(0) && c.polSponsor != A) || c.feeAmt > swept * c.cap / 10_000

@@ -99,8 +99,10 @@ contract PrivateReceiveModule is StealthSweepCore {
         if (!isInitialized[account]) revert NotInstalled(account);
         if (permits.length != 0 && msg.sender != account) revert PermitNeedsAccount();
         uint256 before = _balance(account, fee.token);
-        _pull(account, drains, permits, address(this));
+        uint256 unbacked = _pull(account, drains, permits, address(this), fee.token);
         uint256 swept = _balance(account, fee.token) - before;
+        // Only eligible inflow contributes to the fee basis.
+        swept = swept > unbacked ? swept - unbacked : 0;
         _checkFee(_policy[account], fee, swept, msg.sender);
         if (fee.amount != 0 && msg.sender != account) {
             if (fee.token == address(0)) {

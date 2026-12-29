@@ -59,8 +59,10 @@ contract PrivateReceive7702 is StealthSweepCore {
     {
         if (permits.length != 0 && msg.sender != address(this)) revert PermitNeedsAccount();
         uint256 before = _balance(address(this), fee.token);
-        _pull(address(this), drains, permits, address(this));
+        uint256 unbacked = _pull(address(this), drains, permits, address(this), fee.token);
         uint256 swept = _balance(address(this), fee.token) - before;
+        // Only eligible inflow contributes to the fee basis.
+        swept = swept > unbacked ? swept - unbacked : 0;
         _checkFee(policy(), fee, swept, msg.sender);
         if (fee.amount != 0) {
             if (fee.token == address(0)) {

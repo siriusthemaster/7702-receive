@@ -119,8 +119,12 @@ contract SweepPaymaster is BasePaymaster {
     error NoSigner();
     error SignerStillEcdsa();
     error SignerAlreadyRevoked();
+    /// @notice `fee` or `maxCostPerOp` exceeds the uint96 range used by `totals`.
+    error ExceedsLedger(uint256 value);
 
     constructor(IEntryPoint ep, Config memory c) BasePaymaster(ep) {
+        // Gas costs are recorded in a uint96 field.
+        if (c.maxCostPerOp > type(uint96).max) revert ExceedsLedger(c.maxCostPerOp);
         MODULE = c.module;
         SWEEP_SELECTOR = c.sweepSelector;
         ACCOUNT_IMPL = c.accountImpl;
@@ -186,6 +190,8 @@ contract SweepPaymaster is BasePaymaster {
         if (maxCost > MAX_COST_PER_OP) revert CostTooHigh(maxCost);
         uint256 req = requiredFee(maxCost);
         if (fee < req) revert FeeTooLow(fee, req);
+        // Fees must fit in the uint96 feesCollected field.
+        if (fee > type(uint96).max) revert ExceedsLedger(fee);
         if (strikes[op.sender] >= MAX_STRIKES) revert TooManyStrikes();
 
         Mode mode = sweepMode(op.sender, op.callData, fee);
