@@ -1,0 +1,6 @@
+# Restrict Halmos to check_* symbolic tests.
+# Foundry fuzz invariant_* suites (test/invariant/*, test/intent/*, test/whale/*)
+# run under forge test; running them under Halmos triggers duplicate artifact
+# (.default.json / .ir.json) mapping crashes ("HalmosException: None is not found").
+[global]
+function = "check_"
